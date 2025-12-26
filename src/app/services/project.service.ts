@@ -16,8 +16,6 @@ import { PlatformService } from './platform.service';
 import { NewProjectData } from '../pages/project-new/project-new.component';
 import { WorkflowService } from './workflow.service';
 
-const { pt } = (window as any)['electronAPI'].platform;
-
 interface ProjectPackageData {
   name: string;
   nickname?: string;
@@ -131,11 +129,12 @@ export class ProjectService {
 
     this.uiService.updateFooterState({ state: 'doing', text: '正在创建项目...' });
     await this.cmdService.runAsync(`npm install ${boardPackage} --prefix "${appDataPath}"`);
-    const templatePath = `${appDataPath}${pt}node_modules${pt}${newProjectData.board.name}${pt}template`;
+    const separator = this.platformService.getPlatformSeparator();
+    const templatePath = `${appDataPath}${separator}node_modules${separator}${newProjectData.board.name}${separator}template`;
     // 创建项目目录
     await this.crossPlatformCmdService.createDirectory(projectPath, true);
     // 复制模板文件到项目目录
-    await this.crossPlatformCmdService.copyItem(`${templatePath}${pt}*`, projectPath, true, true);
+    await this.crossPlatformCmdService.copyItem(`${templatePath}${separator}*`, projectPath, true, true);
 
     // 3. 修改package.json文件
     const packageJson = JSON.parse(window['fs'].readFileSync(`${projectPath}/package.json`));
@@ -1350,19 +1349,20 @@ export class ProjectService {
       // 2.5. 获取新开发板的模板并更新package.json
       console.log('更新项目配置文件...');
       this.uiService.updateFooterState({ state: 'doing', text: '正在更新项目配置...' });
-      
+
       // 读取当前package.json保留项目基本信息
       const currentPackageJson = await this.getPackageJson();
-      
+
       // 获取新开发板的模板package.json
       const appDataPath = window['path'].getAppDataPath();
-      const templatePath = `${appDataPath}${pt}node_modules${pt}${boardInfo.name}${pt}template`;
-      const templatePackageJsonPath = `${templatePath}${pt}package.json`;
-      
+      const separator = this.platformService.getPlatformSeparator();
+      const templatePath = `${appDataPath}${separator}node_modules${separator}${boardInfo.name}${separator}template`;
+      const templatePackageJsonPath = `${templatePath}${separator}package.json`;
+
       if (window['fs'].existsSync(templatePackageJsonPath)) {
         // 读取模板package.json
         const templatePackageJson = JSON.parse(window['fs'].readFileSync(templatePackageJsonPath, 'utf8'));
-        
+
         // 合并配置：保留当前项目的基本信息，使用新开发板的依赖和配置
         const newPackageJson = {
           ...templatePackageJson,
@@ -1383,7 +1383,7 @@ export class ProjectService {
           // ...(currentPackageJson.projectConfig && { projectConfig: currentPackageJson.projectConfig }),
           // ...(currentPackageJson.cloudId && { cloudId: currentPackageJson.cloudId }),
         };
-        
+
         // 写入新的package.json
         window['fs'].writeFileSync(`${this.currentProjectPath}/package.json`, JSON.stringify(newPackageJson, null, 2));
         console.log('package.json 更新完成');
