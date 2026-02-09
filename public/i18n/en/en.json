@@ -187,6 +187,10 @@
             "FLYOUT_AUTO_CLOSE": "Auto Close Toolbox",
             "COMPILATION_OPTIONS": "Compilation Options",
             "REGION": "Service Region",
+            "REGION_TITLE": "Switch Service Region",
+            "REGION_DESC": "You need to log in again after switching the service region. Continue?",
+            "REGION_CONFIRM": "Confirm",
+            "REGION_CANCEL": "Cancel",
             "REPOSITORY_URLS": "Repository URLs",
             "BOARD_LIST": "Board List",
             "LIBRARY_LIST": "Library List",
@@ -407,6 +411,7 @@
         "DOCUMENTATION": "Documentation",
         "FEEDBACK": "Feedback",
         "NO_PINMAP": "Pin map not available for this board",
+        "PINMAP_PARSE_ERROR": "Pin map parsing failed",
         "NO_DOCUMENTATION": "Documentation not available for this board"
     },
     "SERIAL": {

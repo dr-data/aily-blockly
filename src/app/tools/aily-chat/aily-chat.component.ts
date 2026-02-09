@@ -24,7 +24,7 @@ import { newProjectTool } from './tools/createProjectTool';
 import { executeCommandTool } from './tools/executeCommandTool';
 import { askApprovalTool } from './tools/askApprovalTool';
 import { getContextTool } from './tools/getContextTool';
-// import { getProjectInfoTool } from './tools/getProjectInfoTool';
+import { getProjectInfoTool } from './tools/getProjectInfoTool';
 import { listDirectoryTool } from './tools/listDirectoryTool';
 import { readFileTool } from './tools/readFileTool';
 import { createFileTool } from './tools/createFileTool';
@@ -456,8 +456,8 @@ export class AilyChatComponent implements OnDestroy {
         return this.formatCommandDisplay(args.command || 'unknown');
       case 'get_context':
         return "获取上下文信息...";
-      // case 'get_project_info':
-      //   return "获取项目信息...";
+      case 'get_project_info':
+        return "获取项目信息...";
       case 'list_directory':
         const distFolderName = args.path ? this.getLastFolderName(args.path) : 'unknown';
         return `获取${distFolderName}目录内容`;
@@ -586,8 +586,8 @@ export class AilyChatComponent implements OnDestroy {
         return `${cmdDisplay} ✓`;
       case 'get_context':
         return "上下文信息获取成功";
-      // case 'get_project_info':
-      //   return "项目信息获取成功";
+      case 'get_project_info':
+        return "项目信息获取成功";
       case 'list_directory':
         const distFolderName = args?.path ? this.getLastFolderName(args.path) : 'unknown';
         return `获取${distFolderName}目录内容成功`;
@@ -1277,6 +1277,15 @@ Do not create non-existent boards and libraries.
     // console.log('接收到外部文本:', text, '选项:', options);
 
     if (options?.type === 'button') {
+      // 拦截特殊按钮动作
+      if (text === '重试') {
+        this.retryLastAction();
+        return;
+      }
+      if (text === '新建会话') {
+        this.newChat();
+        return;
+      }
       this.send("user", text, false);
       return;
     }
@@ -1394,6 +1403,65 @@ Do not create non-existent boards and libraries.
     // \`\`\`\n\n`
     //       });
     //     }, 2000);
+  }
+
+  /**
+   * 清理最后一条 AI 消息中的流式残留内容
+   * 
+   * 由于流式传输的延迟，agent 输出的终止标记（如 TERMINATE、[to_user]）
+   * 和未完成的特殊代码块可能残留在消息中。此方法在对话终止时统一清理。
+   */
+  private cleanupLastAiMessage(): void {
+    if (this.list.length === 0) return;
+    const lastMsg = this.list[this.list.length - 1];
+    if (lastMsg.role !== 'aily' || !lastMsg.content) return;
+
+    let content = lastMsg.content as string;
+    const originalLength = content.length;
+
+    // 1. 移除终止标记及其前后空白（完整或部分）
+    //    匹配 TERMINATE 的完整或部分出现（流式可能只传了前几个字符）
+    content = content.replace(/\s*\[?TERMINATE\]?\s*$/i, '');
+    content = content.replace(/\s*\[to_user\]\s*$/i, '');
+    // 部分终止标记（如 "TERMI", "TERMINA" 等出现在末尾）
+    const terminatePartials = ['TERMINAT', 'TERMINA', 'TERMIN', 'TERMI', 'TERM'];
+    for (const partial of terminatePartials) {
+      if (content.trimEnd().endsWith(partial)) {
+        content = content.substring(0, content.lastIndexOf(partial)).trimEnd();
+        break;
+      }
+    }
+
+    // 2. 移除未闭合的特殊 aily 代码块
+    //    检测以 ```aily-xxx 开头但未以 ``` 闭合的代码块
+    const ailyCodeBlockStart = /```(aily-(?:state|button|error|blockly|board|library|task-action|think|mermaid)|mermaid)[^\n]*\n/g;
+    let match: RegExpExecArray | null;
+    let lastUnclosedStart = -1;
+
+    // 重置 lastIndex
+    ailyCodeBlockStart.lastIndex = 0;
+    while ((match = ailyCodeBlockStart.exec(content)) !== null) {
+      const startPos = match.index;
+      // 在 startPos 之后查找闭合的 ```
+      const afterStart = content.substring(startPos + match[0].length);
+      const closeMatch = afterStart.match(/\n\s*```/);
+      if (!closeMatch) {
+        // 没找到闭合标记，这是一个未完成的代码块
+        lastUnclosedStart = startPos;
+      }
+    }
+
+    if (lastUnclosedStart >= 0) {
+      content = content.substring(0, lastUnclosedStart).trimEnd();
+    }
+
+    // 3. 清理末尾残留的不完整 markdown 代码块起始符 (```, `` 等)
+    content = content.replace(/\s*`{1,3}\s*$/, '');
+
+    // 只在内容实际发生变化时更新
+    if (content.length !== originalLength) {
+      lastMsg.content = content;
+    }
   }
 
   appendMessage(role, text) {
@@ -1548,15 +1616,12 @@ Do not create non-existent boards and libraries.
       customllmConfig = null;
     }
 
-    // 使用当前选择的模型
-    const customModel = this.currentModel ? {
-      model: this.currentModel.model,
-      family: this.currentModel.family
-    } : null;
+    // 使用当前选择的模型名称（服务端会根据 baseUrl 自动推断 family）
+    const selectModel = this.currentModel?.model || null;
 
 
     return new Promise<void>((resolve, reject) => {
-      this.chatService.startSession(this.currentMode, tools, maxCount, customllmConfig, customModel).subscribe({
+      this.chatService.startSession(this.currentMode, tools, maxCount, customllmConfig, selectModel).subscribe({
         next: (res: any) => {
           if (res.status === 'success') {
             if (res.data != this.sessionId) {
@@ -1747,7 +1812,13 @@ ${JSON.stringify(errData)}
   "message": "${errorMessage}",
   "status": ${error.status || 'unknown'}
 }
-\`\`\`\n\n`);
+\`\`\`
+
+\`\`\`aily-button
+[{"text":"重试","action":"retry","type":"primary"}]
+\`\`\`
+
+`);
         }
       }
     });
@@ -1849,14 +1920,17 @@ ${JSON.stringify(errData)}
               this.list[this.list.length - 1].state = 'done';
             }
             this.appendMessage('error', `
-
 \`\`\`aily-error
 {
-  "message": "${data.message || '未知错误'}"
+  "message": "${this.makeJsonSafe(data.message || '未知错误')}"
 }
-\`\`\`\n\n
+\`\`\`
 
-          `);
+\`\`\`aily-button
+[{"text":"重试","action":"retry","type":"primary"}]
+\`\`\`
+
+`);
             this.isWaiting = false;
           } else if (data.type === 'tool_call_request') {
             let toolArgs;
@@ -2110,26 +2184,26 @@ ${JSON.stringify(errData)}
                     break;
                   case 'get_context':
                     // console.log('[获取上下文信息工具被调用]', toolArgs);
-                    this.startToolCall(toolCallId, data.tool_name, "获取上下文信息...", toolArgs);
+                    this.startToolCall(toolCallId, data.tool_name, "获取 上下文信息...", toolArgs);
                     toolResult = await getContextTool(this.projectService, toolArgs);
                     if (toolResult?.is_error) {
                       resultState = "warn";
-                      resultText = '获取上下文信息异常, 即将重试';
+                      resultText = '获取 上下文信息 异常, 即将重试';
                     } else {
-                      resultText = `上下文信息获取成功`;
+                      resultText = `获取 上下文信息 成功`;
                     }
                     break;
-                  // case 'get_project_info':
-                  //   // console.log('[获取项目信息工具被调用]', toolArgs);
-                  //   this.startToolCall(toolCallId, data.tool_name, "获取项目信息...", toolArgs);
-                  //   toolResult = await getProjectInfoTool(this.projectService, toolArgs);
-                  //   if (toolResult?.is_error) {
-                  //     resultState = "warn";
-                  //     resultText = '获取项目信息异常, 即将重试';
-                  //   } else {
-                  //     resultText = `项目信息获取成功`;
-                  //   }
-                  //   break;
+                  case 'get_project_info':
+                    // console.log('[获取项目信息工具被调用]', toolArgs);
+                    this.startToolCall(toolCallId, data.tool_name, "获取 项目信息...", toolArgs);
+                    toolResult = await getProjectInfoTool(this.projectService, toolArgs);
+                    if (toolResult?.is_error) {
+                      resultState = "warn";
+                      resultText = '获取 项目信息 异常, 即将重试';
+                    } else {
+                      resultText = `获取 项目信息 成功`;
+                    }
+                    break;
                   case 'list_directory':
                     // console.log('[列出目录工具被调用]', toolArgs);
                     const distFolderName = this.getLastFolderName(toolArgs.path);
@@ -2179,14 +2253,20 @@ ${JSON.stringify(errData)}
                     toolResult = await readFileTool(toolArgs, this.securityContext);
                     if (toolResult?.is_error) {
                       resultState = "warn";
-                      resultText = `读取异常, 即将重试`;
+                      if (readFileName === 'project.abs') {
+                        resultText = `读取 项目文件 异常, 即将重试`;
+                      } else if (libNickName) {
+                        resultText = `了解 ${libNickName} 使用方法异常, 即将重试`;
+                      } else {
+                        resultText = `读取 文件 异常, 即将重试`;
+                      }
                     } else {
                       if (readFileName === 'project.abs') {
                         resultText = `读取 项目文件 成功`;
                       } else if (libNickName) {
                         resultText = `了解 ${libNickName} 使用方法成功`;
                       } else {
-                        resultText = `读取${readFileName}文件成功`;
+                        resultText = `读取 ${readFileName} 文件成功`;
                       }
                     }
                     // } else {
@@ -2206,6 +2286,9 @@ ${JSON.stringify(errData)}
                   case 'create_file':
                     // console.log('[创建文件工具被调用]', toolArgs);
                     let createFileName = this.getFileName(toolArgs.path);
+                    if (createFileName === 'project.abs') {
+                      createFileName = '项目文件';
+                    }
                     this.startToolCall(toolCallId, data.tool_name, `创建: ${createFileName}`, toolArgs);
                     toolResult = await createFileTool(toolArgs, this.securityContext);
                     if (toolResult?.is_error) {
@@ -2230,26 +2313,24 @@ ${JSON.stringify(errData)}
                   case 'edit_file':
                     // console.log('[编辑文件工具被调用]', toolArgs);
                     let editFileName = this.getFileName(toolArgs.path);
+                    if (editFileName === 'project.abs') {
+                      editFileName = '项目文件';
+                    }
                     this.startToolCall(toolCallId, data.tool_name, `编辑: ${editFileName}`, toolArgs);
                     toolResult = await editFileTool(toolArgs);
                     if (toolResult?.is_error) {
                       resultState = "warn";
-                      if (editFileName === 'project.abs') {
-                        resultText = `编辑 项目文件 异常, 即将重试`;
-                      } else {
-                        resultText = `编辑${editFileName}文件异常, 即将重试`;
-                      }
+                      resultText = `编辑 ${editFileName} 文件异常, 即将重试`;
                     } else {
-                      if (editFileName === 'project.abs') {
-                        resultText = `编辑 项目文件 成功`;
-                      } else {
-                        resultText = `编辑 ${editFileName} 文件成功`;
-                      }
+                      resultText = `编辑 ${editFileName} 文件成功`;
                     }
                     break;
                   case 'delete_file':
                     // console.log('[删除文件工具被调用]', toolArgs);
                     let deleteFileName = this.getFileName(toolArgs.path);
+                    if (editFileName === 'project.abs') {
+                      editFileName = '项目文件';
+                    }
                     this.startToolCall(toolCallId, data.tool_name, `删除: ${deleteFileName}`, toolArgs);
                     toolResult = await deleteFileTool(toolArgs, this.securityContext);
                     if (toolResult?.is_error) {
@@ -3324,11 +3405,17 @@ ${JSON.stringify(errData)}
               const shouldIncludeKeyInfo = needsPathInfo || toolResult?.is_error || resultState === 'warn';
 
               if (needsRules || newConnect || newProject) {
-                console.log('包含规则提示');
+                console.log('======================================包含规则提示======================================');
                 newConnect = false;
                 newProject = false;
                 // Blockly 工具失败时：同时包含 keyInfo 和 rules
                 // toolContent += `\n${keyInfo}\n
+// 【ABS编写规范】
+// - 字段(field)直接写值：field_dropdown写枚举\`HIGH\`、field_input写字符串\`"dht"\`、field_number写数字\`9600\`、field_variable写\`$varName\`
+// - 值输入(input_value)必须连接值块：数字用\`math_number(10)\`、文本用\`text("Hello")\`、布尔用\`logic_boolean(TRUE)\`、变量用\`$varName\`(自动创建variables_get)
+// - 语句输入(input_statement)用4空格缩进子块表示
+// - 多输入块用\`@输入名:\`标记：如controls_if的\`@IF0:\`/\`@DO0:\`/\`@ELSE:\`
+// - 空括号不可省略：\`block_name()\`
                 toolContent += `
 <rules>Blockly块操作规范流程（ABS模式），**严格遵守**：
 
@@ -3336,24 +3423,18 @@ ${JSON.stringify(errData)}
 所有块操作统一通过ABS文件进行：创建=添加ABS代码行，修改=编辑参数，删除=移除代码行
 
 【准备阶段】
-1. 使用get_workspace_overview_tool分析当前工作区，获取ABS代码和变量列表
-2. 列出所有需要使用的库（必须包含\`lib-core-*\`系列核心库：logic、variables、time、math等）
-3. 逐一阅读各库readme_ai.md了解块定义和ABS语法
-4. 如果需要的库未安装，则查询并安装所需库，安装完成后重新执行步骤1-3
-
-【ABS编写规范】
-- 变量引用必须使用\`$变量名\`格式（如\`$count\`、\`$ledPin\`）
-- 字符串值用双引号包裹：\`text_print("Hello")\`
-- 数字直接书写：\`math_number(10)\`
-- 嵌套块用圆括号：\`controls_if(logic_compare(...))\`
-- 注意区分：字段值直接写，输入值需要连接块
+1. 使用todo_write_tool规划当前项目流程
+2. 使用get_workspace_overview_tool分析当前工作区，获取ABS代码和变量列表
+3. 列出所有需要使用的库（必须包含\`lib-core-*\`系列核心库：logic、variables、time、math等）
+4. 逐一阅读各库readme_ai.md了解块定义和ABS语法
+5. 如果需要的库未安装，则查询并安装所需库，安装完成后重新执行步骤1-4
 
 【创建/修改阶段】
 1. **完整规划代码逻辑**，先在脑中构思完整的ABS结构
 2. 使用sync_abs_file工具的export操作获取当前代码
 3. 编辑ABS代码：添加新块、修改参数、调整结构
 4. 使用sync_abs_file工具的import操作导入修改后的ABS
-5. 检查工具反馈，根据错误信息修复ABS语法问题
+5. 检查工具反馈，如果失败则分析错误信息，修正ABS代码后重新导入
 6. 重复步骤2-5直至完成
 
 【修复原则】
@@ -3423,6 +3504,9 @@ Your role is ASK (Advisory & Quick Support) - you provide analysis, recommendati
             // 2. Maximum number of messages - 需要显示继续对话提示
             // 3. 其他异常 - 需要显示重试提示
             
+            // 先清理流式残留内容（TERMINATE 文字、未闭合的代码块等）
+            this.cleanupLastAiMessage();
+
             if (stopReason.includes('TERMINATE')) {
               // 正常结束，状态由 complete 回调统一处理
               // pass
@@ -3454,16 +3538,17 @@ Your role is ASK (Advisory & Quick Support) - you provide analysis, recommendati
               
               // 显示报错，并提供重试按钮
               this.appendMessage('aily', `
-
-\`\`\`aily-task-action
+\`\`\`aily-error
 {
-  "actionType": "error",
-  "message": "任务执行过程中遇到问题，请重试或开始新会话。",
-  "stopReason": "${this.makeJsonSafe(stopReason)}",
-  "metadata": {}
+  "message": "任务执行过程中遇到问题，请重试或开始新会话。"
 }
-\`\`\`\n\n
-              `);
+\`\`\`
+
+\`\`\`aily-button
+[{"text":"重试","action":"retry","type":"primary"}]
+\`\`\`
+
+`);
             }
 
           }
@@ -3471,19 +3556,25 @@ Your role is ASK (Advisory & Quick Support) - you provide analysis, recommendati
         } catch (e) {
           console.log('处理流数据时出错:', e);
           this.appendMessage('error', `
-
 \`\`\`aily-error
 {
   "message": "服务异常，请稍后重试。"
 }
-\`\`\`\n\n
+\`\`\`
 
-          `);
+\`\`\`aily-button
+[{"text":"重试","action":"retry","type":"primary"}]
+\`\`\`
+
+`);
           // 调用取消函数
           this.stop();
         }
       },
       complete: () => {
+        // 清理流式残留内容
+        this.cleanupLastAiMessage();
+
         if (this.list.length > 0 && this.list[this.list.length - 1].role === 'aily') {
           this.list[this.list.length - 1].state = 'done';
         }
@@ -3526,15 +3617,22 @@ Your role is ASK (Advisory & Quick Support) - you provide analysis, recommendati
         if (this.list.length > 0 && this.list[this.list.length - 1].role === 'aily') {
           this.list[this.list.length - 1].state = 'done';
         }
-        this.appendMessage('error', `
 
+        // 只有在活跃对话中才显示错误提示和重试按钮
+        if (this.isWaiting) {
+          this.appendMessage('error', `
 \`\`\`aily-error
 {
-  "message": "连接中断。"
+  "message": "网络连接已断开，请检查网络后重试。"
 }
-\`\`\`\n\n
+\`\`\`
+
+\`\`\`aily-button
+[{"text":"重试","action":"retry","type":"primary"}]
+\`\`\`
 
 `);
+        }
         this.isWaiting = false;
       }
     });
