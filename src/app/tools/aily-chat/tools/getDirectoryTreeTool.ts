@@ -62,6 +62,7 @@ export async function getDirectoryTreeTool(
         includeFiles?: boolean;
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         let { path: dirPath, maxDepth = 3, includeFiles = true } = params;
         

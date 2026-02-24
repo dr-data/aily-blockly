@@ -12,6 +12,7 @@ export async function listDirectoryTool(
         path: string;
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         let { path: dirPath } = params;
         

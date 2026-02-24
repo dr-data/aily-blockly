@@ -104,7 +104,7 @@ export class HeaderComponent implements OnDestroy {
     private modal: NzModalService,
     private updateService: UpdateService,
     private router: Router,
-    private electronService: ElectronService,
+    public electronService: ElectronService,
     private configService: ConfigService,
     private authService: AuthService,
     private translate: TranslateService,
@@ -180,7 +180,10 @@ export class HeaderComponent implements OnDestroy {
         this.cd.markForCheck();
       }, 0);
     })
-    this.checkAndSetDefaultPort();
+    // Only auto-check serial ports in Electron (Web Serial requestPort requires user gesture)
+    if (window['electronAPI']) {
+      this.checkAndSetDefaultPort();
+    }
   }
 
   // 检查串口列表并设置默认串口
@@ -335,6 +338,7 @@ export class HeaderComponent implements OnDestroy {
   }
 
   async selectFolder() {
+    if (!this.electronService.isElectron) return null;
     const folderPath = await window['ipcRenderer'].invoke('select-folder', {
       path: this.projectData.path,
     });
@@ -343,6 +347,7 @@ export class HeaderComponent implements OnDestroy {
   }
 
   async selectSaveAsFolder() {
+    if (!this.electronService.isElectron) return null;
     const folderPath = await window['ipcRenderer'].invoke('select-folder-saveAs', {
       path: this.projectData.path,
       suggestedName: this.projectData.name + '_new',
@@ -393,7 +398,7 @@ export class HeaderComponent implements OnDestroy {
         this.projectService.close();
         break;
       case 'project-open-by-explorer':
-        window['other'].openByExplorer(this.projectService.currentProjectPath);
+        if (window['other']) window['other'].openByExplorer(this.projectService.currentProjectPath);
         break;
       case 'tool-open':
         this.uiService.turnTool(item.data);
@@ -468,10 +473,12 @@ export class HeaderComponent implements OnDestroy {
   }
 
   minimize() {
+    if (!window['iWindow']) return;
     window['iWindow'].minimize();
   }
 
   maximize() {
+    if (!window['iWindow']) return;
     if (window['iWindow'].isMaximized()) {
       window['iWindow'].unmaximize();
     } else {
@@ -498,6 +505,7 @@ export class HeaderComponent implements OnDestroy {
   }
 
   async close() {
+    if (!window['iWindow']) return;
     const canClose = await this.checkUnsavedChanges('close');
     if (canClose) {
       window['iWindow'].close();

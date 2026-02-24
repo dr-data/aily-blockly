@@ -82,6 +82,10 @@ export class SerialMonitorService {
    * 获取可用串口列表
    */
   async getPortsList(): Promise<any[]> {
+    if (!window.electronAPI?.SerialPort) {
+      console.warn('SerialPort not available in web mode');
+      return [];
+    }
     try {
       const ports = await window.electronAPI.SerialPort.list();
       this.availablePorts.next(ports);
@@ -112,6 +116,10 @@ export class SerialMonitorService {
         autoOpen: false
       };
 
+      if (!window.electronAPI?.SerialPort) {
+        this.message.warning('串口功能在Web模式下不可用');
+        return false;
+      }
       this.serialPort = window.electronAPI.SerialPort.create(serialOptions);
 
       return new Promise((resolve, reject) => {
@@ -377,6 +385,11 @@ export class SerialMonitorService {
   async exportData() {
     if (this.dataList.length === 0) {
       console.warn('没有数据可以导出');
+      return;
+    }
+
+    if (!window['ipcRenderer']) {
+      this.message.warning('导出功能在Web模式下不可用');
       return;
     }
 

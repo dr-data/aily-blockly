@@ -182,6 +182,11 @@ export class LogComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
+    if (!window['ipcRenderer']) {
+      this.message.warning('导出功能在Web模式下不可用');
+      return;
+    }
+
     // 弹出保存对话框
     const folderPath = await window['ipcRenderer'].invoke('select-folder-saveAs', {
       title: '导出日志数据',

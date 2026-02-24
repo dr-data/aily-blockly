@@ -128,6 +128,7 @@ export async function editFileTool(
         replaceMode?: "string" | "whole" | "line" | "append";
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         const {
             path: filePath,

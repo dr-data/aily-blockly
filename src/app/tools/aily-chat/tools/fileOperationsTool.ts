@@ -80,6 +80,7 @@ export async function fileOperationsTool(
     },
     securityContext?: PathSecurityContext // 新增安全上下文参数
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const startTime = Date.now();
     let auditLogId: string | null = null;
     

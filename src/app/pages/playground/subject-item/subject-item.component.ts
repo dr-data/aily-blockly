@@ -89,6 +89,11 @@ export class SubjectItemComponent {
     currentItem.loading = true;
     
     try {
+      if (!this.electronService.isElectron) {
+        this.message.warning(this.translate.instant('PLAYGROUND.WEB_MODE_NOT_SUPPORTED') || 'This feature is not available in web mode');
+        currentItem.loading = false;
+        return;
+      }
       const appDataPath = this.configService.data.appdata_path[this.configService.data.platform].replace('%HOMEPATH%', window['path'].getUserHome());
       const examplePath = `${appDataPath}/node_modules/${this.exampleItem.name}/${path}`;
       const abiFilePath = `${examplePath}/project.abi`;

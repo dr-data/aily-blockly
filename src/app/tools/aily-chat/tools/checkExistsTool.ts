@@ -12,6 +12,7 @@ export async function checkExistsTool(
         type?: 'file' | 'folder' | 'any';
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         let { path: targetPath, type = 'any' } = params;
         

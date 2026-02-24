@@ -28,9 +28,10 @@ export async function createFileTool(
     },
     securityContext?: PathSecurityContext
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const startTime = Date.now();
     let auditLogId: string | null = null;
-    
+
     try {
         let { path: filePath, content = '', encoding = 'utf-8', overwrite = true } = params;
         

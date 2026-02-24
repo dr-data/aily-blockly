@@ -176,6 +176,7 @@ export class ProjectNewComponent {
   }
 
   async selectFolder() {
+    if (!window['ipcRenderer']) return;
     const folderPath = await window['ipcRenderer'].invoke('select-folder', {
       path: this.newProjectData.path,
     });
@@ -190,6 +191,7 @@ export class ProjectNewComponent {
   // 检查项目名称是否存在
   showIsExist = false;
   async checkPathIsExist(): Promise<boolean> {
+    if (!window['path']?.isExists) { this.showIsExist = false; return false; }
     const pt = this.platformService.getPlatformSeparator();
     let path = this.newProjectData.path + pt + this.newProjectData.name;
     let isExist = window['path'].isExists(path);

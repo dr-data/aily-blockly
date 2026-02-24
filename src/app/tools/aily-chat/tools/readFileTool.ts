@@ -111,12 +111,13 @@ export async function readFileTool(
     },
     securityContext?: PathSecurityContext
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const startTime = Date.now();
     let auditLogId: string | null = null;
-    
+
     try {
-        let { 
-            path: filePath, 
+        let {
+            path: filePath,
             encoding = 'utf-8',
             startLine,
             lineCount,

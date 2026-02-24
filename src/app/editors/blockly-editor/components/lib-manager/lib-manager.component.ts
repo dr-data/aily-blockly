@@ -87,7 +87,7 @@ export class LibManagerComponent {
       libraryList = JSON.parse(JSON.stringify(this._libraryList));
     }
     // 获取已经安装的包，用于在界面上显示"移除"按钮
-    let installedLibraries = await this.npmService.getAllInstalledLibraries(this.projectService.currentProjectPath);
+    let installedLibraries = await this.npmService.getAllInstalledLibraries();
     installedLibraries = installedLibraries.map(item => {
       item['state'] = 'installed';
       item['fulltext'] = `installed${item.name}${item.nickname}${item.keywords}${item.description}${item.brand}`.replace(/\s/g, '').toLowerCase();
@@ -191,7 +191,7 @@ export class LibManagerComponent {
     // console.log('当前项目路径：', this.projectService.currentProjectPath);
     this.isInstalling = true;
     this.workflowService.startInstall();
-    let packageList_old = await this.npmService.getAllInstalledLibraries(this.projectService.currentProjectPath);
+    let packageList_old = await this.npmService.getAllInstalledLibraries();
     // console.log('当前已安装的库列表：', packageList_old);
 
     lib.state = 'installing';
@@ -203,7 +203,7 @@ export class LibManagerComponent {
       // lib.state = 'default';
       this.message.success(`${lib.nickname} ${this.translate.instant('LIB_MANAGER.INSTALLED')}`);
 
-      let packageList_new = await this.npmService.getAllInstalledLibraries(this.projectService.currentProjectPath);
+      let packageList_new = await this.npmService.getAllInstalledLibraries();
       // console.log('新的已安装的库列表：', packageList_new);
       // 比对相较于旧的已安装库列表，找出新增的库
       const newPackages = packageList_new.filter(pkg => !packageList_old.some(oldPkg => oldPkg.name === pkg.name && oldPkg.version === pkg.version));
@@ -245,6 +245,9 @@ export class LibManagerComponent {
 
 
   checkLibUsage(lib) {
+    if (!this.electronService.isElectron) {
+      return false;
+    }
     // 检查项目代码是否使用了该库
     const separator = this.platformService.getPlatformSeparator();
     const libPackagePath = this.projectService.currentProjectPath + `${separator}node_modules${separator}` + lib.name;
@@ -313,6 +316,10 @@ export class LibManagerComponent {
   }
 
   async importLib() {
+    if (!this.electronService.isElectron) {
+      this.message.warning(this.translate.instant('LIB_MANAGER.IMPORT_NOT_SUPPORTED_WEB') || 'Import from local folder is not supported in web mode');
+      return;
+    }
     try {
       // 弹出文件夹选择对话框
       const folderPath = await window['ipcRenderer'].invoke('select-folder', {
@@ -339,7 +346,7 @@ export class LibManagerComponent {
       this.message.loading(`${this.translate.instant('LIB_MANAGER.IMPORTING')}...`);
 
       // 获取安装前的库列表
-      let packageList_old = await this.npmService.getAllInstalledLibraries(this.projectService.currentProjectPath);
+      let packageList_old = await this.npmService.getAllInstalledLibraries();
       // console.log('导入前已安装的库列表：', packageList_old);
 
       // 使用 npm install 安装本地库
@@ -351,7 +358,7 @@ export class LibManagerComponent {
       this.message.success(`${this.translate.instant('LIB_MANAGER.IMPORTED')}`);
 
       // 获取安装后的库列表并加载新增的库
-      let packageList_new = await this.npmService.getAllInstalledLibraries(this.projectService.currentProjectPath);
+      let packageList_new = await this.npmService.getAllInstalledLibraries();
       // console.log('导入后已安装的库列表：', packageList_new);
 
       // 比对相较于旧的已安装库列表，找出新增的库

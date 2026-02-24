@@ -24,9 +24,10 @@ export async function deleteFileTool(
     },
     securityContext?: PathSecurityContext
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const startTime = Date.now();
     let auditLogId: string | null = null;
-    
+
     try {
         let { path: filePath, createBackup = true } = params;
         

@@ -241,12 +241,13 @@ export async function grepTool(
         wholeWord?: boolean;
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const startTime = Date.now();
-    
+
     try {
-        let { 
-            pattern, 
-            path, 
+        let {
+            pattern,
+            path,
             include, 
             isRegex = true,
             returnContent = false,

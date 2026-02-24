@@ -13,6 +13,7 @@ export async function createFolderTool(
         recursive?: boolean;
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         let { path: folderPath, recursive = true } = params;
         

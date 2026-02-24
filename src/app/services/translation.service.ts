@@ -33,11 +33,11 @@ export class TranslationService {
     await this.getLanguageList();
 
     // 设置默认语言
-    const defaultLang = this.getSystemLanguage();
+    const defaultLang = this.normalizeLanguageCode(this.getSystemLanguage());
     this.translate.setDefaultLang(defaultLang);
 
     // 加载并设置当前选择的语言
-    const currentLang = this.getSelectedLanguage();
+    const currentLang = this.normalizeLanguageCode(this.getSelectedLanguage());
     await this.setLanguage(currentLang);
 
     if (!this.electronService.isElectron) return;
@@ -96,5 +96,21 @@ export class TranslationService {
 
   getSelectedLanguage() {
     return this.configService.data?.selectedLanguage || this.translate.getDefaultLang();
+  }
+
+  private normalizeLanguageCode(lang: string): string {
+    if (!lang) return 'en';
+    lang = lang.toLowerCase().replace('-', '_');
+    // Check if exact match exists in language list
+    if (this.languageList?.some(l => l.code === lang)) return lang;
+    // Try base language (e.g., 'en_us' → 'en')
+    const baseLang = lang.split('_')[0];
+    if (this.languageList?.some(l => l.code === baseLang)) return baseLang;
+    // Special cases for Chinese variants
+    if (lang.startsWith('zh_') || lang.startsWith('zh-')) {
+      if (lang === 'zh_hk' || lang === 'zh_tw') return 'zh_hk';
+      return 'zh_cn';
+    }
+    return baseLang || 'en';
   }
 }

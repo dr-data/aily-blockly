@@ -154,18 +154,20 @@ export class DevToolComponent implements OnInit {
 
       const defaultBuildPath = await this.projectService.getBuildPath();
   
-      // 检查目录是否存在
-      if (window['fs'].existsSync(defaultBuildPath)) {
-        // 删除buildPath目录
-        console.log('Deleting build folder:', defaultBuildPath);
-        this.electronService.deleteDir(defaultBuildPath);
-      }
+      if (this.electronService.isElectron) {
+        // 检查目录是否存在
+        if (window['fs'].existsSync(defaultBuildPath)) {
+          // 删除buildPath目录
+          console.log('Deleting build folder:', defaultBuildPath);
+          this.electronService.deleteDir(defaultBuildPath);
+        }
 
-      // 检查.temp目录是否存在
-      const tempDirPath = this.electronService.pathJoin(this.projectService.currentProjectPath, '.temp');
-      if (this.electronService.exists(tempDirPath)) {
-        console.log('Deleting .temp directory:', tempDirPath);
-        this.electronService.deleteDir(tempDirPath);
+        // 检查.temp目录是否存在
+        const tempDirPath = this.electronService.pathJoin(this.projectService.currentProjectPath, '.temp');
+        if (this.electronService.exists(tempDirPath)) {
+          console.log('Deleting .temp directory:', tempDirPath);
+          this.electronService.deleteDir(tempDirPath);
+        }
       }
 
       this.messageService.success('Clear build folder success');
@@ -181,6 +183,7 @@ export class DevToolComponent implements OnInit {
   }
 
   openWebDevTools() {
+    if (!this.electronService.isElectron) return;
     // 打开开发者工具
     window['ipcRenderer'].send('open-dev-tools');
   }
@@ -194,6 +197,7 @@ export class DevToolComponent implements OnInit {
   }
 
   openResources() {
+    if (!this.electronService.isElectron) return;
     this.electronService.openByExplorer(window['path'].getAppDataPath());
   }
 

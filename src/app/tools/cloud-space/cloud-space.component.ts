@@ -213,6 +213,7 @@ export class CloudSpaceComponent {
 
   // 删除7z文件
   async delete7zFile(archivePath: string) {
+    if (!window['fs']) return;
     if (await window['fs'].existsSync(archivePath)) {
       await window['fs'].unlinkSync(archivePath);
       // console.log('删除已存在的7z文件:', archivePath);
@@ -221,6 +222,10 @@ export class CloudSpaceComponent {
 
   // 打包项目
   async packageProject(prjPath: string): Promise<string | undefined> {
+    if (!window['fs']) {
+      this.message.error('打包功能在Web模式下不可用');
+      return;
+    }
     // 判断路径是否存在
     if (!await window['fs'].existsSync(prjPath)) {
       this.message.error('当前未打开项目，无法同步');

@@ -28,6 +28,10 @@ export class ElectronService {
   * 读取文件内容
   */
   readFile(filePath: string) {
+    if (!this.isElectron) {
+      console.warn('readFile is not available in web mode');
+      return '';
+    }
     return window['fs'].readFileSync(filePath, 'utf8');
   }
 
@@ -35,6 +39,10 @@ export class ElectronService {
    * 读取目录内容
    */
   readDir(dirPath: string) {
+    if (!this.isElectron) {
+      console.warn('readDir is not available in web mode');
+      return [];
+    }
     return window['fs'].readDirSync(dirPath);
   }
 
@@ -42,6 +50,10 @@ export class ElectronService {
    * 写文件
    */
   writeFile(filePath: string, content: string) {
+    if (!this.isElectron) {
+      console.warn('writeFile is not available in web mode');
+      return;
+    }
     window['fs'].writeFileSync(filePath, content);
   }
 
@@ -49,6 +61,10 @@ export class ElectronService {
    * 删除文件
    */
   deleteFile(filePath: string) {
+    if (!this.isElectron) {
+      console.warn('deleteFile is not available in web mode');
+      return;
+    }
     return window['fs'].unlinkSync(filePath);
   }
 
@@ -58,6 +74,10 @@ export class ElectronService {
    * @param recursive 是否递归删除（默认为 true）
    */
   deleteDir(dirPath: string) {
+    if (!this.isElectron) {
+      console.warn('deleteDir is not available in web mode');
+      return;
+    }
     return window['fs'].rmdirSync(dirPath);
   }
 
@@ -77,6 +97,9 @@ export class ElectronService {
  * 判断路径是否存在
  */
   exists(path: string): boolean {
+    if (!this.isElectron) {
+      return false;
+    }
     return window['fs'].existsSync(path)
   }
 
@@ -84,6 +107,9 @@ export class ElectronService {
    * 判断是否为目录
    */
   isDirectory(path: string) {
+    if (!this.isElectron) {
+      return false;
+    }
     return window['fs'].isDirectory(path);
   }
 
@@ -93,11 +119,18 @@ export class ElectronService {
 
   // join路径
   pathJoin(...paths: string[]) {
+    if (!this.isElectron) {
+      return paths.join('/');
+    }
     return window['path'].join(...paths);
   }
 
   // 调用浏览器打开url
   openUrl(url) {
+    if (!this.isElectron) {
+      window.open(url, '_blank');
+      return;
+    }
     window['other'].openByBrowser(url);
   }
 
@@ -108,6 +141,11 @@ export class ElectronService {
 
   // 打开一个新的实例窗口
   openNewInStance(route, queryParams = null) {
+    if (!this.isElectron) {
+      const url = queryParams ? `${route}?${new URLSearchParams(queryParams).toString()}` : route;
+      window.open(url, '_blank');
+      return;
+    }
     let target = {
       route
     }
@@ -325,6 +363,10 @@ export class ElectronService {
   }
 
   openByExplorer(path){
+    if (!this.isElectron) {
+      console.warn('openByExplorer is not available in web mode');
+      return;
+    }
     window['other'].openByExplorer(path);
   }
 

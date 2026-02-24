@@ -67,6 +67,12 @@ export class _BuilderService {
       return;
     }
 
+    if (!this.electronService.isElectron) {
+      console.log('_BuilderService: 非 Electron 环境，跳过初始化');
+      this.initialized = true;
+      return;
+    }
+
     this.initialized = true;
     this.actionService.listen('compile-begin', async (action) => {
       try {
@@ -424,6 +430,7 @@ export class _BuilderService {
    * 运行预编译脚本（同步等待完成）
    */
   private async runPreprocess(): Promise<void> {
+    if (!this.electronService.isElectron) { return; }
     const currentProjectPath = this.projectService.currentProjectPath;
     const ailyBuilderPath = window['path'].getAilyBuilderPath();
     const boardModule = await this.projectService.getBoardModule();
@@ -607,6 +614,9 @@ export class _BuilderService {
 
 
   async build(): Promise<ActionState> {
+    if (!this.electronService.isElectron) {
+      return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
+    }
     if (!this.workflowService.startBuild()) {
       const state = this.workflowService.currentState;
       let msg = "系统繁忙";

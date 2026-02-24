@@ -230,7 +230,7 @@ export class SettingsComponent {
   async updateBoardList() {
     const platform = this.configService.data.platform;
     // this.appdata_path = this.configService.data.appdata_path[platform].replace('%HOMEPATH%', window['path'].getUserHome());
-    this.appdata_path = window['path'].getAppDataPath();
+    this.appdata_path = window['path']?.getAppDataPath?.() || '';
     // 使用当前区域的仓库地址
     const npmRegistry = this.configService.getCurrentNpmRegistry();
     // this.settingsService.getBoardList(this.appdata_path, npmRegistry);
@@ -241,7 +241,9 @@ export class SettingsComponent {
 
   selectLang(lang) {
     this.translationService.setLanguage(lang.code);
-    window['ipcRenderer'].send('setting-changed', { action: 'language-changed', data: lang.code });
+    if (window['ipcRenderer']) {
+      window['ipcRenderer'].send('setting-changed', { action: 'language-changed', data: lang.code });
+    }
   }
 
   // 使用锚点滚动到指定部分
@@ -293,7 +295,9 @@ export class SettingsComponent {
   apply() {
     // 保存到config.json，如有需要立即加载的，再加载
     this.configService.save();
-     window['ipcRenderer'].send('setting-changed', { action: 'devmode-changed', data: this.configData.devmode });
+    if (window['ipcRenderer']) {
+      window['ipcRenderer'].send('setting-changed', { action: 'devmode-changed', data: this.configData.devmode });
+    }
     // 保存完毕后关闭窗口
     this.uiService.closeWindow();
   }

@@ -4,6 +4,7 @@ import { NzMessageService } from 'ng-zorro-antd/message';
 import { NzModalService } from 'ng-zorro-antd/modal';
 import { DeleteDialogComponent } from '../components/delete-dialog/delete-dialog.component';
 import { PlatformService } from '../../../services/platform.service';
+import { ElectronService } from '../../../services/electron.service';
 
 // 文件节点接口
 interface FileNode {
@@ -30,11 +31,13 @@ export class FileService {
   constructor(
     private message: NzMessageService,
     private modal: NzModalService,
-    private platformService: PlatformService
+    private platformService: PlatformService,
+    private electronService: ElectronService
   ) { }
 
 
   readDir(path: string): NzTreeNodeOptions[] {
+    if (!this.electronService.isElectron) { return []; }
     const separator = this.platformService.getPlatformSeparator();
     let entries = window['fs'].readDirSync(path);
     let result = [];
@@ -123,6 +126,7 @@ export class FileService {
    * 从剪贴板粘贴文件/文件夹
    */
   async pasteFromClipboard(targetNode: FileNode): Promise<{ success: boolean, newFiles?: Array<{ name: string, isLeaf: boolean, path: string }> }> {
+    if (!this.electronService.isElectron) { return { success: false }; }
     console.log('Paste to:', targetNode.path);
 
     if (this.clipboard.nodes.length === 0 || !this.clipboard.operation) {
@@ -283,6 +287,7 @@ export class FileService {
    * 删除文件/文件夹
    */
   deleteNodes(nodes: FileNode[], onSuccess?: (deletedPaths: string[]) => void): void {
+    if (!this.electronService.isElectron) { return; }
     console.log('Delete:', nodes.map(n => n.path));
 
     const fileCount = nodes.filter(n => n.isLeaf).length;
@@ -433,6 +438,7 @@ export class FileService {
    * 创建文件（内联编辑版本）
    */
   createFileInline(parentPath: string, fileName: string): { success: boolean, error?: string, filePath?: string } {
+    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(fileName);
       if (!validation.valid) {
@@ -458,6 +464,7 @@ export class FileService {
    * 创建文件夹（内联编辑版本）
    */
   createFolderInline(parentPath: string, folderName: string): { success: boolean, error?: string, folderPath?: string } {
+    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(folderName);
       if (!validation.valid) {
@@ -483,6 +490,7 @@ export class FileService {
    * 重命名文件/文件夹（内联编辑版本）
    */
   renameNodeInline(oldPath: string, newName: string): { success: boolean, error?: string, newPath?: string } {
+    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(newName);
       if (!validation.valid) {
@@ -565,6 +573,7 @@ export class FileService {
    * 在资源管理器中显示
    */
   revealInExplorer(node: FileNode): void {
+    if (!this.electronService.isElectron) { return; }
     console.log('Reveal in explorer:', node.path);
 
     try {
@@ -616,6 +625,7 @@ export class FileService {
    * 在终端中打开
    */
   openInTerminal(node: FileNode): void {
+    if (!this.electronService.isElectron) { return; }
     console.log('Open in terminal:', node.path);
 
     // 确定要在终端中打开的目录

@@ -62,9 +62,11 @@ export class TerminalComponent {
       this.terminalService.send(input);
     });
 
-    window['terminal'].onData((data) => {
-      this.terminal.write(data);
-    })
+    if (window['terminal']) {
+      window['terminal'].onData((data) => {
+        this.terminal.write(data);
+      });
+    }
   }
 
   ngOnDestroy(): void {

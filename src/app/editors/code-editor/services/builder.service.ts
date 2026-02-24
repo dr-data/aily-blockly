@@ -9,6 +9,7 @@ import { CrossPlatformCmdService } from '../../../services/cross-platform-cmd.se
 import { ProjectService } from '../../../services/project.service';
 import { ActionState } from '../../../services/ui.service';
 import { PlatformService } from "../../../services/platform.service";
+import { ElectronService } from '../../../services/electron.service';
 
 @Injectable({
   providedIn: 'root'
@@ -25,6 +26,7 @@ export class BuilderService {
     private npmService: NpmService,
     private configService: ConfigService,
     private platformService: PlatformService,
+    private electronService: ElectronService,
   ) { }
 
   private buildInProgress = false;
@@ -66,6 +68,9 @@ export class BuilderService {
   }
 
   async build(): Promise<ActionState> {
+    if (!this.electronService.isElectron) {
+      return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
+    }
     return new Promise<ActionState>(async (resolve, reject) => {
       try {
         if (this.buildInProgress) {

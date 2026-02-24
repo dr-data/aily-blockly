@@ -58,11 +58,15 @@ export class CloudService {
     }
     if (params.pid) formData.append('pid', params.pid);
     if (params.archive) {
-      // 读取二进制文件（不指定编码参数，返回原始Buffer）
-      const fileBuffer = window['fs'].readFileSync(params.archive, null);
-      const archiveName = window['path'].basename(params.archive);
-      const file = new File([fileBuffer], archiveName, { type: 'application/x-7z-compressed' });
-      formData.append('archive', file, archiveName);
+      if (!window['fs'] || !window['path']) {
+        console.warn('File system not available in web mode, skipping archive upload');
+      } else {
+        // 读取二进制文件（不指定编码参数，返回原始Buffer）
+        const fileBuffer = window['fs'].readFileSync(params.archive, null);
+        const archiveName = window['path'].basename(params.archive);
+        const file = new File([fileBuffer], archiveName, { type: 'application/x-7z-compressed' });
+        formData.append('archive', file, archiveName);
+      }
     }
 
     // 打印FormData内容（用于调试）
@@ -206,6 +210,9 @@ export class CloudService {
    * @returns Promise<string> 解压后的路径
    */
   private async downloadAndExtractArchive(blob: Blob): Promise<string> {
+    if (!window['fs'] || !window['path']) {
+      throw new Error('File system not available in web mode');
+    }
     let tempDir = '';
     try {
       // 检查 blob 大小和类型
@@ -376,7 +383,8 @@ export class CloudService {
    * @returns Promise<string> 临时目录路径
    */
   private async createTempDirectory(): Promise<string> {
-    const tempBase = await window['env'].get('TEMP') || await window['env'].get('TMP') || '/tmp';
+    if (!window['fs']) throw new Error('File system not available in web mode');
+    const tempBase = (window['env'] ? (await window['env'].get('TEMP') || await window['env'].get('TMP')) : null) || '/tmp';
     const tempDir = `${tempBase}/aily_cloud_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     window['fs'].mkdirSync(tempDir);
     return tempDir;

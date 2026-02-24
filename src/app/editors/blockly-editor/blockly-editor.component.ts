@@ -120,7 +120,7 @@ export class BlocklyEditorComponent {
     // 暴露 ProjectService 到全局，供 generator.js 使用
     window['projectService'] = this.projectService;
 
-    if (!(await this.npmService.installedOk(projectPath))) {
+    if (!(await this.npmService.installedOk())) {
       // 终端进入项目目录，安装项目依赖
       // this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.INSTALLING_DEPS') });
       setTimeout(() => {
@@ -132,7 +132,7 @@ export class BlocklyEditorComponent {
         });
       }, 0);
       await this.cmdService.runAsync(`npm install`, projectPath);
-      if (!(await this.npmService.installedOk(projectPath))) {
+      if (!(await this.npmService.installedOk())) {
         setTimeout(() => {
           this.noticeService.update({ 
             title: this.translate.instant('NPM.INSTALL_FAILED_TITLE'), 
@@ -162,7 +162,7 @@ export class BlocklyEditorComponent {
     // 4. 加载blockly library
     this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BLOCKLY_LIB') });
     // 获取项目目录下的所有blockly库
-    let libraryModuleList = (await this.npmService.getAllInstalledLibraries(projectPath)).map(item => item.name);
+    let libraryModuleList = (await this.npmService.getAllInstalledLibraries()).map(item => item.name);
 
     await new Promise(resolve => setTimeout(resolve, 120));
 

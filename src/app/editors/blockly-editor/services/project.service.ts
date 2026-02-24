@@ -58,6 +58,7 @@ export class _ProjectService {
   }
 
   hasUnsavedChanges(): boolean {
+    if (!this.electronService.isElectron) { return false; }
     try {
       // 获取当前工作区的 JSON 数据
       const currentWorkspaceJson = this.blocklyService.getWorkspaceJson();
@@ -80,6 +81,7 @@ export class _ProjectService {
   }
 
   async save(path: string, createHistory: boolean = true) {
+    if (!this.electronService.isElectron) { return; }
     const jsonData = this.blocklyService.getWorkspaceJson();
     window['fs'].writeFileSync(`${path}/project.abi`, JSON.stringify(jsonData, null, 2));
     
@@ -100,6 +102,7 @@ export class _ProjectService {
    * 用于在项目保存时记录当前代码的哈希值
    */
   private async updateCodeHash(path: string) {
+    if (!this.electronService.isElectron) { return; }
     try {
       if (!arduinoGenerator || !this.blocklyService || !this.blocklyService.workspace) {
         console.warn('无法生成代码哈希，跳过更新');

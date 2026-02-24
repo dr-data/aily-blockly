@@ -62,6 +62,7 @@ interface GetContextResult {
  * Get context tool implementation for retrieving environment context information
  */
 export async function getContextTool(prjService: ProjectService, input: GetContextInput): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const { info_type = 'all' } = input;
     const result: GetContextResult = {};
 

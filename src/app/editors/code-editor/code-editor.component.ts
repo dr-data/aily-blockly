@@ -193,6 +193,7 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
       this.selectedIndex = existingFileIndex;
     } else {
       // 否则新建标签页
+      if (!this.electronService.isElectron) { return; }
       const content = window['fs'].readFileSync(filePath);
       const newFile: OpenedFile = {
         path: filePath,
@@ -287,6 +288,7 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // 保存文件
   async saveFile(index: number): Promise<void> {
+    if (!this.electronService.isElectron) { return; }
     const file = this.openedFiles[index];
     window['fs'].writeFileSync(file.path, file.content);
     file.isDirty = false;
@@ -415,6 +417,7 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
     } else {
       try {
         // 否则新建标签页
+        if (!this.electronService.isElectron) { return; }
         const content = window['fs'].readFileSync(event.filePath);
         const fileName = event.filePath.split(/[\/\\]/).pop() || '';
 

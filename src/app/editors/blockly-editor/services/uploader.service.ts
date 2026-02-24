@@ -14,6 +14,7 @@ import { ActionService } from "../../../services/action.service";
 import { arduinoGenerator } from "../components/blockly/generators/arduino/arduino";
 import { BlocklyService } from "./blockly.service";
 import { WorkflowService, ProcessState } from '../../../services/workflow.service';
+import { ElectronService } from '../../../services/electron.service';
 
 @Injectable()
 export class _UploaderService {
@@ -31,7 +32,8 @@ export class _UploaderService {
     private serialMonitorService: SerialMonitorService,
     private actionService: ActionService,
     private blocklyService: BlocklyService,
-    private workflowService: WorkflowService
+    private workflowService: WorkflowService,
+    private electronService: ElectronService
   ) { }
 
   uploadInProgress = false;
@@ -144,6 +146,9 @@ export class _UploaderService {
   }
 
   async upload(): Promise<ActionState> {
+    if (!this.electronService.isElectron) {
+      return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
+    }
     this.isErrored = false;
     this.cancelled = false;
     this.uploadCompleted = false;
@@ -694,6 +699,9 @@ export class _UploaderService {
    * @returns Promise 表示烧录结果
    */
   async flashSoftdevice(softdeviceName: string, serialPort: string): Promise<{ success: boolean; message: string }> {
+    if (!this.electronService.isElectron) {
+      return { success: false, message: 'Desktop-only feature' };
+    }
     try {
       // 获取 softdevice hex 文件路径
       const hexPath = await this.projectService.getSoftdeviceHexPath(softdeviceName);

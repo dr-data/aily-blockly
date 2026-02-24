@@ -5,7 +5,7 @@
  * @see docs/aily-security-guidelines.md
  */
 
-import * as os from 'os';
+// os module is only available in Electron/Node.js context via window['os']
 
 // ==================== 类型定义 ====================
 
@@ -220,9 +220,10 @@ export const RESOURCE_LIMITS: ResourceLimits = {
  */
 export function normalizePath(inputPath: string): string {
     if (!inputPath) return '';
-    
+
     // 使用 window.path.resolve 解析为绝对路径
     try {
+        if (!window['path']) return inputPath.replace(/[\\/]+/g, '/');
         return window['path'].resolve(inputPath);
     } catch {
         // 降级处理：简单清理路径
@@ -237,14 +238,14 @@ export function normalizePath(inputPath: string): string {
 export function isPathInside(childPath: string, parentPath: string): boolean {
     try {
         // 验证输入参数
-        if (!childPath || !parentPath) {
+        if (!childPath || !parentPath || !window['path']) {
             return false;
         }
-        
+
         const resolvedChild = window['path'].resolve(childPath);
         const resolvedParent = window['path'].resolve(parentPath);
         const relative = window['path'].relative(resolvedParent, resolvedChild);
-        
+
         // 如果相对路径以 '..' 开头或是绝对路径，则 child 不在 parent 内部
         const result = !relative.startsWith('..') && !window['path'].isAbsolute(relative);
         return result;
@@ -276,6 +277,7 @@ export function isSensitivePath(filePath: string): boolean {
  */
 export function isSamePath(path1: string, path2: string): boolean {
     try {
+        if (!window['path']) return path1 === path2;
         const resolved1 = window['path'].resolve(path1);
         const resolved2 = window['path'].resolve(path2);
         // Windows 不区分大小写，其他系统区分
@@ -295,7 +297,7 @@ export function isSamePath(path1: string, path2: string): boolean {
 export function isProtectedSystemPath(filePath: string): boolean {
     const resolvedPath = normalizePath(filePath);
     const homedir = getHomedir();
-    
+
     // 检查是否是根目录或系统关键目录
     for (const protectedPath of PROTECTED_PATHS) {
         // 绝对路径直接比较
@@ -305,7 +307,7 @@ export function isProtectedSystemPath(filePath: string): boolean {
             }
         } else {
             // 相对于用户主目录的敏感路径
-            const fullSensitivePath = window['path'].join(homedir, protectedPath);
+            const fullSensitivePath = window['path'] ? window['path'].join(homedir, protectedPath) : `${homedir}/${protectedPath}`;
             // 检查是否是该敏感路径或在其内部
             if (isSamePath(resolvedPath, fullSensitivePath) || isPathInside(resolvedPath, fullSensitivePath)) {
                 return true;
@@ -442,7 +444,7 @@ export function isCriticalRemovalTarget(
     }
     
     // 禁止删除顶级系统目录
-    const parentDir = window['path'].dirname(resolvedPath);
+    const parentDir = window['path'] ? window['path'].dirname(resolvedPath) : resolvedPath;
     if (parentDir === '/' || /^[A-Za-z]:[\\/]?$/.test(parentDir)) {
         return {
             allowed: false,
@@ -460,6 +462,10 @@ export function isCriticalRemovalTarget(
  * 获取文件扩展名
  */
 export function getFileExtension(filePath: string): string {
+    if (!window['path']) {
+        const match = filePath.match(/\.[^./\\]+$/);
+        return match ? match[0].toLowerCase() : '';
+    }
     const ext = window['path'].extname(filePath).toLowerCase();
     return ext;
 }
@@ -469,7 +475,7 @@ export function getFileExtension(filePath: string): string {
  */
 export function isFileReadAllowed(filePath: string): SecurityCheckResult {
     const ext = getFileExtension(filePath);
-    const fileName = window['path'].basename(filePath).toLowerCase();
+    const fileName = window['path'] ? window['path'].basename(filePath).toLowerCase() : filePath.split(/[/\\]/).pop()?.toLowerCase() || '';
     
     // 检查是否为禁止的扩展名
     if (FILE_READ_LIMITS.blockedExtensions.includes(ext)) {
@@ -494,8 +500,8 @@ export function isFileReadAllowed(filePath: string): SecurityCheckResult {
  * 检查文件是否允许写入
  */
 export function isFileWriteAllowed(filePath: string): SecurityCheckResult {
-    const fileName = window['path'].basename(filePath).toLowerCase();
-    const dirName = window['path'].dirname(filePath);
+    const fileName = window['path'] ? window['path'].basename(filePath).toLowerCase() : filePath.split(/[/\\]/).pop()?.toLowerCase() || '';
+    const dirName = window['path'] ? window['path'].dirname(filePath) : filePath;
     
     // 检查是否为禁止创建的文件名
     for (const blocked of FILE_WRITE_LIMITS.blockedFileNames) {
@@ -657,8 +663,11 @@ export function getTempDir(): string {
             return tmpDir;
         }
         // 降级处理：Windows 优先使用 TEMP/TMP 环境变量
-        const tempDir = window['env'].get('TEMP') || window['env'].get('TMP') || '/tmp';
-        return tempDir;
+        if (window['env']) {
+            const tempDir = window['env'].get('TEMP') || window['env'].get('TMP') || '/tmp';
+            return tempDir;
+        }
+        return '/tmp';
     } catch (error) {
         console.error('[getTempDir] 异常:', error);
         return '/tmp';
@@ -763,8 +772,8 @@ export function createSecurityContext(
     const opts = options || {};
     return {
         currentProjectPath,
-        librariesPath: currentProjectPath ? window['path']?.join(currentProjectPath, 'libraries') : undefined,
-        nodeModulesPath: opts.nodeModulesPath ?? (currentProjectPath ? window['path']?.join(currentProjectPath, 'node_modules') : undefined),
+        librariesPath: currentProjectPath && window['path'] ? window['path'].join(currentProjectPath, 'libraries') : undefined,
+        nodeModulesPath: opts.nodeModulesPath ?? (currentProjectPath && window['path'] ? window['path'].join(currentProjectPath, 'node_modules') : undefined),
         allowProjectPathAccess: opts.allowProjectPathAccess ?? false,
         allowNodeModulesAccess: opts.allowNodeModulesAccess ?? false,
         additionalAllowedPaths: opts.additionalAllowedPaths || []

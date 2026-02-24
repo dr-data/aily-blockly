@@ -2,6 +2,7 @@ import { Component, ChangeDetectorRef } from '@angular/core';
 import { ActionState, UiService } from '../../../services/ui.service';
 import { FOOTER_BTNS, IMenuItem } from '../../../configs/menu.config';
 import { NzToolTipModule } from 'ng-zorro-antd/tooltip';
+import { ElectronService } from '../../../services/electron.service';
 
 @Component({
   selector: 'app-footer',
@@ -17,15 +18,18 @@ export class FooterComponent {
 
   constructor(
     private uiService: UiService,
-    private cd: ChangeDetectorRef
+    private cd: ChangeDetectorRef,
+    private electronService: ElectronService
   ) {
     this.uiService.stateSubject.subscribe((state: ActionState) => {
       this.changeState(state);
     });
     // 其他窗口通过electron侧改变主窗口状态
-    window['ipcRenderer'].on('state-update', (event, state: ActionState) => {
-      this.changeState(state);
-    });
+    if (this.electronService.isElectron) {
+      window['ipcRenderer'].on('state-update', (event, state: ActionState) => {
+        this.changeState(state);
+      });
+    }
   }
 
   changeState(e: ActionState) {

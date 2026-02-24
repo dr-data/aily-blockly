@@ -48,8 +48,8 @@ export class UiService {
 
   // 初始化UI服务，这个init函数仅供main-window使用
   init(): void {
+    this.isMainWindow = true;
     if (this.electronService.isElectron) {
-      this.isMainWindow = true;
       window['ipcRenderer'].on('window-go-main', (event, toolName) => {
         this.openTool(toolName);
       });
@@ -89,6 +89,10 @@ export class UiService {
   }
 
   openWindow(opt: WindowOpts) {
+    if (!window['subWindow']) {
+      window.open(`/${opt.path}`, '_blank');
+      return;
+    }
     window['subWindow'].open(opt);
   }
 
@@ -157,7 +161,7 @@ export class UiService {
     this.currentBottomTab = data;
     if (this.isMainWindow) {
       this.actionSubject.next({ action: 'switch-tab', type: 'bottom-sider', data });
-    } else {
+    } else if (this.electronService.isElectron && window['iWindow']) {
       window['iWindow'].send({ to: 'main', data: { action: 'switch-terminal-tab', tab: data } });
     }
   }
@@ -174,11 +178,13 @@ export class UiService {
             resolve({ pid: this.terminalService.currentPid });
           }
         }, 100);
-      } else {
+      } else if (this.electronService.isElectron && window['iWindow']) {
         // 其它窗口调用
         let { pid } = await window['iWindow'].send({ to: 'main', data: { action: 'open-terminal' } });
         // console.log('open-terminal', pid);
         resolve({ pid });
+      } else {
+        resolve({ pid: 0 });
       }
     });
   }
@@ -188,7 +194,7 @@ export class UiService {
       this.actionSubject.next({ action: 'close', type: 'bottom-sider' });
       this.terminalIsOpen = false;
       this.currentBottomTab = '';
-    } else {
+    } else if (this.electronService.isElectron && window['iWindow']) {
       window['iWindow'].send({ to: 'main', data: { action: 'close-terminal' } });
     }
   }
@@ -198,14 +204,18 @@ export class UiService {
     // 判断当前url是否是main-window
     if (this.isMainWindow) {
       this.stateSubject.next(state);
-    } else {
+    } else if (this.electronService.isElectron && window['ipcRenderer']) {
       window['ipcRenderer'].send('state-update', state);
     }
   }
 
   // 关闭当前窗口
   closeWindow() {
-    window['iWindow'].close();
+    if (window['iWindow']) {
+      window['iWindow'].close();
+    } else {
+      window.close();
+    }
   }
 
 

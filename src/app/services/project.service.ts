@@ -19,7 +19,7 @@ import { WorkflowService } from './workflow.service';
 import { TranslateService } from '@ngx-translate/core';
 import { NoticeService } from './notice.service';
 
-const { pt } = (window as any)['electronAPI'].platform;
+const pt = (window as any)?.electronAPI?.platform?.pt || '/';
 
 interface ProjectPackageData {
   name: string;
@@ -128,6 +128,10 @@ export class ProjectService {
 
   // 新建项目
   async projectNew(newProjectData: NewProjectData) {
+    if (!window['fs'] || !window['path']) {
+      this.message.error('Project creation is not available in web mode');
+      return;
+    }
     try {
       // console.log('newProjectData: ', newProjectData);
       const appDataPath = window['path'].getAppDataPath();
@@ -176,8 +180,8 @@ export class ProjectService {
   async projectOpen(projectPath = this.currentProjectPath) {
     await this.close();
     await new Promise(resolve => setTimeout(resolve, 100));
-    // 判断路径是否存在
-    if (!this.electronService.exists(projectPath)) {
+    // 判断路径是否存在 (skip filesystem check in web mode)
+    if (window['path']?.isExists && !this.electronService.exists(projectPath)) {
       this.removeRecentlyProject({ path: projectPath })
       return this.message.error(this.translate.instant('PROJECT.PATH_NOT_EXIST'));
     }
@@ -186,7 +190,7 @@ export class ProjectService {
     // 更新当前项目路径和包数据
     this.currentProjectPath = projectPath;
 
-    const abiIsExist = window['path'].isExists(projectPath + '/project.abi');
+    const abiIsExist = window['path']?.isExists ? window['path'].isExists(projectPath + '/project.abi') : false;
     if (abiIsExist) {
       // 打开blockly编辑器
       this.router.navigate(['/main/blockly-editor'], {
@@ -226,6 +230,10 @@ export class ProjectService {
 
 
   saveAs(path) {
+    if (!window['fs']) {
+      this.message.error('Save As is not available in web mode');
+      return;
+    }
     //在当前路径下创建一个新的目录
     path = path.replace(/\s/g, '_');
     window['fs'].mkdirSync(path);
@@ -313,6 +321,9 @@ export class ProjectService {
     if (!this.currentProjectPath) {
       return null;
     }
+    if (!window['fs']) {
+      return this.currentPackageData || null;
+    }
     const packageJsonPath = `${this.currentProjectPath}/package.json`;
     return JSON.parse(window['fs'].readFileSync(packageJsonPath, 'utf8'));
   }
@@ -320,6 +331,11 @@ export class ProjectService {
   async setPackageJson(data: any) {
     if (!this.currentProjectPath) {
       throw new Error('当前项目路径未设置');
+    }
+    if (!window['fs']) {
+      // In web mode, only update in-memory state
+      this.currentPackageData = data;
+      return;
     }
 
     // set之前重新获取最新的package.json内容，然后进行合并
@@ -468,6 +484,9 @@ export class ProjectService {
 
   // 获取开发板模块的package.json
   async getBoardPackageJson() {
+    if (!window['fs']) {
+      return null;
+    }
     const boardModule = await this.getBoardModule();
     const boardPackageJsonPath = `${this.currentProjectPath}/node_modules/${boardModule}/package.json`;
     return JSON.parse(this.electronService.readFile(boardPackageJsonPath));
@@ -475,6 +494,9 @@ export class ProjectService {
 
   // 获取开发板配置文件board.json
   async getBoardJson() {
+    if (!window['fs']) {
+      throw new Error('Board config is not available in web mode');
+    }
     const boardModule = await this.getBoardModule();
     if (!boardModule) {
       throw new Error('未找到开发板模块');
@@ -488,6 +510,9 @@ export class ProjectService {
 
   // 获取开发板根目录路下得特殊配置文件，如 ESP32 需要的 partitions.csv
   async getBoardFile(fileName: string) {
+    if (!window['fs']) {
+      return null;
+    }
     const boardModule = await this.getBoardModule();
     if (!boardModule) {
       throw new Error('未找到开发板模块');
@@ -502,6 +527,9 @@ export class ProjectService {
 
   // 获取开发板特殊配置文件，如 STM32 需要的特殊配置
   async getJsonConfig(fileName: string) {
+    if (!window['fs']) {
+      throw new Error('Board config is not available in web mode');
+    }
     const boardModule = await this.getBoardModule();
     if (!boardModule) {
       throw new Error('未找到开发板模块');
@@ -515,6 +543,9 @@ export class ProjectService {
 
   // 修改开发板配置文件board.json， 如 STM32需要，传入新的data
   async setBoardJson(data: any) {
+    if (!window['fs']) {
+      throw new Error('Board config modification is not available in web mode');
+    }
     const boardModule = await this.getBoardModule();
     if (!boardModule) {
       throw new Error('未找到开发板模块');
@@ -554,6 +585,9 @@ export class ProjectService {
 
   // 获取开发板 SDK 路径
   async getSdkPath() {
+    if (!window['path'] || !window['fs']) {
+      return "";
+    }
     try {
       const boardPackageJson = await this.getBoardPackageJson();
       if (!boardPackageJson || !boardPackageJson.boardDependencies) {
@@ -602,6 +636,9 @@ export class ProjectService {
 
   // 解析boards.txt并获取ESP32配置信息
   async getEsp32BoardConfig(boardName: string) {
+    if (!this.electronService.isElectron) {
+      return null;
+    }
     try {
       const sdkPath = await this.getSdkPath();
       if (!sdkPath) {
@@ -643,6 +680,9 @@ export class ProjectService {
 
   // 解析boards.txt并获取STM32配置信息
   async getStm32BoardConfig(boardName: string) {
+    if (!this.electronService.isElectron) {
+      return null;
+    }
     try {
       const sdkPath = await this.getSdkPath();
       if (!sdkPath) {
@@ -1085,6 +1125,9 @@ export class ProjectService {
 
   // 解析boards.txt并获取nRF5配置信息
   async getNrf5BoardConfig(boardName: string) {
+    if (!this.electronService.isElectron) {
+      return null;
+    }
     try {
       const sdkPath = await this.getSdkPath();
       if (!sdkPath) {
@@ -1169,6 +1212,9 @@ export class ProjectService {
    * @returns softdevice hex 文件路径，如果不存在则返回 null
    */
   async getSoftdeviceHexPath(softdeviceName: string): Promise<string | null> {
+    if (!window['path'] || !window['fs']) {
+      return null;
+    }
     try {
       // 获取 SDK 路径
       const sdkPath = await this.getSdkPath();
@@ -1217,6 +1263,9 @@ export class ProjectService {
 
   // 比较stm32引脚配置
   async compareStm32PinConfig(pinConfig: any): Promise<boolean> {
+    if (!this.electronService.isElectron) {
+      return false;
+    }
     // console.log('=============================================');
     // console.log('Comparing STM32 pin config:', pinConfig, "||", this.currentStm32Config);
     if (pinConfig.data == this.currentStm32Config.board) {
@@ -1299,6 +1348,9 @@ export class ProjectService {
 
   // 根据传入的引脚信息解析引脚配置 如STM32F1xx/F100C(4-6)T
   async getVariantConfig(variant: string, variant_h: string) {
+    if (!window['fs']) {
+      return null;
+    }
     try {
       const sdkPath = await this.getSdkPath();
       if (!sdkPath) {
@@ -1466,6 +1518,10 @@ export class ProjectService {
   }
 
   async changeBoard(boardInfo: { "name": string, "version": string }) {
+    if (!window['fs'] || !window['path']) {
+      this.message.error('Board switching is not available in web mode');
+      return;
+    }
     try {
       if (!this.currentProjectPath) {
         throw new Error('当前项目路径未设置');
@@ -1552,6 +1608,12 @@ export class ProjectService {
   generateUniqueProjectName(prjPath, prefix = 'project_'): string {
     const baseDateStr = generateDateString();
     prefix = prefix + baseDateStr;
+
+    // In web mode, no local filesystem to check — just return first candidate
+    if (!window['path']?.isExists) {
+      return prefix + 'a';
+    }
+
     const pt = this.platformService.getPlatformSeparator();
 
     // 尝试使用字母后缀 a-z
@@ -1589,6 +1651,9 @@ export class ProjectService {
    * @returns 返回构建路径
    */
   async getBuildPath(): Promise<string> {
+    if (!window['path'] || !window['tools']) {
+      return '';
+    }
     const sketchPath = window['path'].join(
       this.currentProjectPath,
       '.temp',

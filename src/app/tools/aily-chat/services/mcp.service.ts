@@ -74,14 +74,18 @@ export class McpService {
 
   // 读取mcp.json配置文件
   private async loadConfig(): Promise<McpConfig> {
+    if (!window['path'] || !window['fs']) {
+      console.warn('MCP config loading not available in web mode');
+      return { mcpServers: {} };
+    }
     try {
       // 获取配置文件内容
       const appDataPath = this.configService.data.appdata_path[this.configService.data.platform].replace('%HOMEPATH%', window['path'].getUserHome());
       const primaryConfigFilePath = `${appDataPath}/mcp/${this.mcpConfigName}`;
       const fallbackConfigFilePath = `./src/app/tools/aily-chat/mcp/${this.mcpConfigName}`;
-      
+
       let configFilePath = primaryConfigFilePath;
-      
+
       // 优先检查appDataPath下的配置文件
       const primaryExists = await window['path'].isExists(primaryConfigFilePath);
       if (!primaryExists) {
@@ -125,6 +129,10 @@ export class McpService {
   }
 
   async connectToServer() {
+    if (!window['mcp']) {
+      console.warn('MCP not available in web mode');
+      return;
+    }
     try {
       const config = await this.loadConfig();
 
@@ -177,6 +185,7 @@ export class McpService {
   }
 
   async getTools(serverName: string): Promise<MCPTool[]> {
+    if (!window['mcp']) return [];
     try {
       // 获取所有工具
       const result = await window["mcp"].getTools(serverName);
@@ -210,6 +219,9 @@ export class McpService {
   }
 
   async use_tool(toolName: string, args: { [key: string]: unknown }) {
+    if (!window['mcp']) {
+      return { content: 'MCP not available in web mode', is_error: true };
+    }
     try {
       const result = await window["mcp"].useTool(toolName, args);
       /*** 

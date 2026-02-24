@@ -177,7 +177,7 @@ export class FeedbackDialogComponent implements OnDestroy {
       : `  ${this.translate.instant('FEEDBACK_DIALOG.NO_DEPENDENCIES')}`;
 
     return `
-- OS Version: ${window['platform'].type}
+- OS Version: ${window['platform']?.type || navigator.platform || 'web'}
 - Software Version: ${version}
 - Project Dependencies:
 \`\`\`json

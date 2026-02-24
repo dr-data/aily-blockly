@@ -1,8 +1,9 @@
 import { Injectable } from '@angular/core';
-import { lastValueFrom, Observable, Subject } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { lastValueFrom, Observable, Subject, firstValueFrom } from 'rxjs';
 import { LogService } from './log.service';
-
-declare const electronAPI: any;
+import { WsCompileService, CompileOutput } from './ws-compile.service';
+import { environment } from '../../environments/environment';
 
 export interface CmdOutput {
   type: 'stdout' | 'stderr' | 'close' | 'error';
@@ -36,69 +37,102 @@ export class CmdService {
   private subjects = new Map<string, Subject<CmdOutput>>();
   private taskQueue: QueuedTask[] = [];
   private isProcessingQueue = false;
+  private apiBase = environment.apiBaseUrl;
 
   constructor(
-    private logService: LogService
+    private logService: LogService,
+    private http: HttpClient,
+    private wsCompileService: WsCompileService
   ) { }
 
   /**
-   * 执行命令并返回Observable
-   * @param options 命令选项
-   * @returns Observable<CmdOutput>
+   * Execute a command and return an Observable that streams output.
+   * Submits a compile/exec request via HTTP, then subscribes to
+   * WebSocket output for real-time streaming.
    */
   spawn(command: string, args?: string[], options?: Partial<CmdOptions>): Observable<CmdOutput> {
     const streamId = `cmd_${Date.now()}_${Math.random()}`;
     const subject = new Subject<CmdOutput>();
     this.subjects.set(streamId, subject);
+
     const cmdOptions: CmdOptions = {
       command,
       args: args || [],
       ...options,
       streamId
     };
-    // 注册数据监听器
-    const removeListener = window['cmd'].onData(streamId, (data: CmdOutput) => {
-      subject.next(data);
 
-      // 如果是关闭或错误事件，完成Observable
-      if (data.type === 'close' || data.type === 'error') {
+    // Submit the command execution request via HTTP
+    firstValueFrom(
+      this.http.post<{ success: boolean; jobId: string; error?: string }>(
+        `${this.apiBase}/cmd/exec`,
+        cmdOptions
+      )
+    ).then((result) => {
+      if (!result.success) {
+        subject.error(new Error(result.error || 'Command execution failed'));
         subject.complete();
         this.subjects.delete(streamId);
-        removeListener();
+        return;
       }
-    });
 
-    // 执行命令
-    window['cmd'].run(cmdOptions).then((result: any) => {
-      if (!result.success) {
-        subject.error(new Error(result.error));
-        this.subjects.delete(streamId);
-        removeListener();
-      }
-    }).catch((error: any) => {
+      const jobId = result.jobId;
+
+      // Subscribe to WebSocket output stream for this job
+      this.wsCompileService.subscribe(jobId);
+
+      const outputSub = this.wsCompileService.onOutput(jobId).subscribe({
+        next: (output: CompileOutput) => {
+          const cmdOutput: CmdOutput = {
+            type: output.type === 'status' ? 'stdout' : output.type,
+            data: output.data,
+            streamId
+          };
+          subject.next(cmdOutput);
+        },
+        error: (err) => {
+          subject.error(err);
+          this.subjects.delete(streamId);
+        }
+      });
+
+      this.wsCompileService.onComplete(jobId).subscribe({
+        next: (complete) => {
+          const closeOutput: CmdOutput = {
+            type: complete.success ? 'close' : 'error',
+            data: complete.error || '',
+            code: complete.success ? 0 : 1,
+            streamId
+          };
+          subject.next(closeOutput);
+          subject.complete();
+          this.subjects.delete(streamId);
+          outputSub.unsubscribe();
+        },
+        error: (err) => {
+          subject.error(err);
+          this.subjects.delete(streamId);
+          outputSub.unsubscribe();
+        }
+      });
+    }).catch((error) => {
       subject.error(error);
       this.subjects.delete(streamId);
-      removeListener();
     });
 
     return subject.asObservable();
   }
+
   /**
-   * 快速执行命令（支持队列顺序执行）
-   * @param command 命令字符串
-   * @param cwd 工作目录
-   * @param useQueue 是否使用队列（默认为true）
+   * Quick command execution with optional queue support.
    */
   run(command: string, cwd?: string, useQueue: boolean = true): Observable<CmdOutput> {
     if (!useQueue) {
-      // 直接执行，不使用队列
       return this.executeCommand(command, cwd);
     }
 
-    // 使用队列机制
-    const subject = new Subject<CmdOutput>();
-
     return new Observable<CmdOutput>((observer) => {
+      const subject = new Subject<CmdOutput>();
       const task: QueuedTask = {
         command,
         cwd,
@@ -119,13 +153,7 @@ export class CmdService {
     });
   }
 
-  /**
-   * 直接执行命令（不使用队列）
-   * @param command 命令字符串
-   * @param cwd 工作目录
-   */
   private executeCommand(command: string, cwd?: string): Observable<CmdOutput> {
-    // console.log(`run command: ${command}`);
     this.logService.update({
       title: '执行命令',
       detail: command,
@@ -137,9 +165,6 @@ export class CmdService {
     return this.spawn(cmd, args, { cwd });
   }
 
-  /**
-   * 处理队列中的任务
-   */
   private async processQueue(): Promise<void> {
     if (this.isProcessingQueue || this.taskQueue.length === 0) {
       return;
@@ -152,9 +177,6 @@ export class CmdService {
         const task = this.taskQueue.shift()!;
 
         try {
-          // console.log(`Processing queued command: ${task.command}`);
-
-          // 执行命令并等待完成
           const observable = this.executeCommand(task.command, task.cwd);
 
           await new Promise<void>((resolve, reject) => {
@@ -183,46 +205,48 @@ export class CmdService {
   }
 
   /**
-   * 异步执行命令并等待完成
-   * @param command 命令字符串
-   * @param cwd 工作目录
-   * @param useQueue 是否使用队列（默认为true）
-   * @returns Promise<{success: boolean, output: string, error?: string}>
+   * Execute a command asynchronously and wait for completion.
    */
   async runAsync(command: string, cwd?: string, useQueue: boolean = true): Promise<CmdOutput> {
     return lastValueFrom(this.run(command, cwd, useQueue))
   }
 
   /**
-   * 终止命令执行
-   * @param streamId 流ID
+   * Kill a running command by stream ID via HTTP API.
    */
   async kill(streamId: string): Promise<boolean> {
     const subject = this.subjects.get(streamId);
     if (subject) {
-      const result = await window['cmd'].kill(streamId);
-      // console.log(`Kill command ${streamId}:`, result);
-      if (result.success) {
-        subject.complete();
-        this.subjects.delete(streamId);
+      try {
+        const result = await firstValueFrom(
+          this.http.post<{ success: boolean }>(`${this.apiBase}/cmd/kill`, { streamId })
+        );
+        if (result.success) {
+          subject.complete();
+          this.subjects.delete(streamId);
+        }
+        return result.success;
+      } catch {
+        return false;
       }
-      return result.success;
     }
     return false;
   }
 
   /**
-   * 按进程名终止命令执行
+   * Kill a process by name via HTTP API.
    */
   async killByName(processName: string): Promise<boolean> {
-    const result = await window['cmd'].killByName(processName);
-    // console.log(`Kill process by name ${processName}:`, result);
-    return result.success;
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ success: boolean }>(`${this.apiBase}/cmd/kill-by-name`, { processName })
+      );
+      return result.success;
+    } catch {
+      return false;
+    }
   }
 
-  /**
-   * 清空队列
-   */
   clearQueue(): void {
     this.taskQueue.forEach(task => {
       task.reject(new Error('Queue cleared'));
@@ -230,28 +254,26 @@ export class CmdService {
     this.taskQueue = [];
   }
 
-  /**
-   * 获取队列长度
-   */
   getQueueLength(): number {
     return this.taskQueue.length;
   }
 
-  /**
-   * 检查是否正在处理队列
-   */
   isProcessing(): boolean {
     return this.isProcessingQueue;
   }
 
   /**
-   * 向进程发送输入
-   * @param streamId 流ID
-   * @param input 输入内容
+   * Send input to a running process via HTTP API.
    */
   async sendInput(streamId: string, input: string): Promise<boolean> {
-    const result = await window['cmd'].input(streamId, input);
-    return result.success;
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ success: boolean }>(`${this.apiBase}/cmd/input`, { streamId, input })
+      );
+      return result.success;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -266,28 +288,23 @@ function parseCommand(command: string): string[] {
     const char = command[i];
 
     if ((char === '"' || char === "'") && !inQuotes) {
-      // 开始引号，进入引号模式并添加引号字符
       inQuotes = true;
       quoteChar = char;
       current += char;
     } else if (char === quoteChar && inQuotes) {
-      // 结束引号，退出引号模式并添加引号字符
       inQuotes = false;
       quoteChar = '';
       current += char;
     } else if (char === ' ' && !inQuotes) {
-      // 只有在非引号状态下的空格才作为分隔符
       if (current.length > 0) {
         result.push(current);
         current = '';
       }
     } else {
-      // 添加普通字符（引号内的空格也会被添加）
       current += char;
     }
   }
 
-  // 添加最后一个参数
   if (current.length > 0) {
     result.push(current);
   }

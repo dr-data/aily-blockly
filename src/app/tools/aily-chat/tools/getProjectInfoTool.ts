@@ -32,6 +32,7 @@ interface GetProjectInfoResult {
  * 如果库中包含readme_ai.md则同时输出这个文件的路径
  */
 export async function getProjectInfoTool(prjService: ProjectService, input: GetProjectInfoInput): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     const { include_readme = true } = input;
     const result: GetProjectInfoResult = {
         projectOpened: false

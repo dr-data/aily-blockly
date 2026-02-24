@@ -176,6 +176,10 @@ export class GuideComponent implements OnInit, AfterViewInit {
   }
 
   async selectFolder() {
+    if (!this.electronService.isElectron) {
+      console.warn('selectFolder is not available in web mode');
+      return null;
+    }
     const folderPath = await window['ipcRenderer'].invoke('select-folder', {
       path: '',
     });

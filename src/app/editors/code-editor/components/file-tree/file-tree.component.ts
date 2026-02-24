@@ -16,6 +16,7 @@ import {
   MULTI_SELECT_MENU
 } from './menu.config';
 import { IMenuItem } from '../../../../configs/menu.config';
+import { ElectronService } from '../../../../services/electron.service';
 
 // 文件节点接口定义
 interface FileNode {
@@ -349,7 +350,8 @@ export class FileTreeComponent implements OnInit {
 
   constructor(
     private fileService: FileService,
-    private message: NzMessageService
+    private message: NzMessageService,
+    private electronService: ElectronService
   ) {
     // 初始化时创建空的数据源
     this.dataSource = new DynamicFileDataSource(this.treeControl, this.fileService, []);
@@ -609,6 +611,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private async pasteFromClipboard(targetNode: FlatFileNode) {
+    if (!this.electronService.isElectron) { return; }
     // 获取剪贴板状态，判断是否是剪切操作
     const clipboardStatus = this.fileService.getClipboardStatus();
     const isCutOperation = clipboardStatus.operation === 'cut';
@@ -690,6 +693,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private createNewFile(parentNode: FlatFileNode) {
+    if (!this.electronService.isElectron) { return; }
     // 确定实际的父路径
     let parentPath = parentNode.path;
     if (parentNode.isLeaf) {
@@ -716,6 +720,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private createNewFolder(parentNode: FlatFileNode) {
+    if (!this.electronService.isElectron) { return; }
     // 确定实际的父路径
     let parentPath = parentNode.path;
     if (parentNode.isLeaf) {
@@ -957,6 +962,7 @@ export class FileTreeComponent implements OnInit {
 
   // 增量更新 - 添加新文件/文件夹
   addFileNode(parentPath: string, newFileName: string, isLeaf: boolean) {
+    if (!this.electronService.isElectron) { return; }
     const fullPath = window['path'].join(parentPath, newFileName);
     const parentNode = this.dataSource.getCurrentData().find(n => n.path === parentPath);
 
@@ -976,6 +982,7 @@ export class FileTreeComponent implements OnInit {
 
   // 直接添加文件节点（不依赖父节点存在）
   addFileNodeDirect(parentPath: string, newFileName: string, isLeaf: boolean) {
+    if (!this.electronService.isElectron) { return; }
     const fullPath = window['path'].join(parentPath, newFileName);
     const data = this.dataSource.getCurrentData();
 
@@ -1071,6 +1078,7 @@ export class FileTreeComponent implements OnInit {
 
   // 增量更新 - 重命名文件/文件夹
   renameFileNode(oldPath: string, newPath: string) {
+    if (!this.electronService.isElectron) { return; }
     this.dataSource.updateNode(oldPath, (node) => {
       node.path = newPath;
       node.key = newPath;

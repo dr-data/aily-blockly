@@ -109,6 +109,7 @@ export async function findAbiFilesTool(
         maxDepth?: number;
     } = {}
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         const { searchPath = process.cwd(), maxDepth = 3 } = params;
         
@@ -163,6 +164,7 @@ export async function editAbiFileTool(
         replaceMode?: boolean; // 是否替换整个文件内容（默认true，保持向后兼容）
     }
 ): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     try {
         const {
             path, 

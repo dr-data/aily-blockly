@@ -14,8 +14,13 @@ export class TerminalService {
   constructor(
   ) { }
 
+  private get terminalApi() {
+    return window['terminal'];
+  }
+
   async create(opts) {
-    const { pid } = await window['terminal'].init({
+    if (!this.terminalApi) return;
+    const { pid } = await this.terminalApi.init({
       cols: 120,
       rows: 200,
       cwd: opts.cwd
@@ -24,26 +29,25 @@ export class TerminalService {
   }
 
   close() {
-    window['terminal'].close({ pid: this.currentPid });
+    if (!this.terminalApi) return;
+    this.terminalApi.close({ pid: this.currentPid });
   }
 
   resize(opts) {
-    window['terminal'].resize({ pid: this.currentPid, cols: opts.cols, rows: opts.rows });
+    if (!this.terminalApi) return;
+    this.terminalApi.resize({ pid: this.currentPid, cols: opts.cols, rows: opts.rows });
   }
 
   send(input: string) {
-    window['terminal'].sendInput({ pid: this.currentPid, input });
+    if (!this.terminalApi) return;
+    this.terminalApi.sendInput({ pid: this.currentPid, input });
   }
 
-  // sendCmd(cmd: string) {
-  //   window['terminal'].sendInput({ pid: this.currentPid, input: cmd + '\r' });
-  // }
-
   async sendCmd(input: string): Promise<any> {
+    if (!this.terminalApi) return Promise.reject('Terminal not available in web mode');
     return new Promise(async (resolve, reject) => {
-      window['terminal'].sendInputAsync({ pid: this.currentPid, input: input + '\r' })
+      this.terminalApi.sendInputAsync({ pid: this.currentPid, input: input + '\r' })
         .then(output => {
-          // console.log('执行结果:', output);
           resolve(output);
         })
         .catch(err => {
@@ -57,8 +61,11 @@ export class TerminalService {
     if (!this.currentPid) {
       throw new Error('终端未初始化');
     }
+    if (!this.terminalApi) {
+      throw new Error('Terminal not available in web mode');
+    }
 
-    const { streamId } = await window['terminal'].startStream(this.currentPid);
+    const { streamId } = await this.terminalApi.startStream(this.currentPid);
     return streamId;
   }
 
@@ -66,8 +73,9 @@ export class TerminalService {
     if (!this.currentPid) {
       throw new Error('终端未初始化');
     }
+    if (!this.terminalApi) return;
 
-    await window['terminal'].stopStream(this.currentPid, streamId);
+    await this.terminalApi.stopStream(this.currentPid, streamId);
   }
 
   // 使用流式输出执行命令
@@ -77,6 +85,10 @@ export class TerminalService {
     lineCallback: (line: string) => void,
     completeCallback?: () => void
   ): Promise<any> {
+    if (!this.terminalApi) {
+      throw new Error('Terminal not available in web mode');
+    }
+
     // 状态变量，用于处理回车符
     let currentBuffer = '';
 
@@ -88,7 +100,7 @@ export class TerminalService {
         // 将 Ctrl+C 信号直接传递给回调函数
         lineCallback('\u0003');
       }
-  
+
       // 处理包含回车符的数据
       if (data.includes('\r')) {
         // 分割回车符
@@ -147,7 +159,7 @@ export class TerminalService {
     };
 
     // 注册监听器
-    const removeListener = window['terminal'].onStreamData(
+    const removeListener = this.terminalApi.onStreamData(
       streamId,
       (rawData: string[], complete: boolean) => {
         // 处理每块原始数据
@@ -170,18 +182,10 @@ export class TerminalService {
     );
 
     try {
-      await window['terminal'].sendInput({ pid: this.currentPid, input: input + '\r' });
-
-      // // 在固定时间后停止流（如果未正常结束）
-      // setTimeout(() => {
-      //   console.log('执行超时，停止流');
-      //   window['terminal'].stopStream(this.currentPid, streamId);
-      //   removeListener();
-      //   if (completeCallback) completeCallback();
-      // }, 600000); // 10分钟超时
+      await this.terminalApi.sendInput({ pid: this.currentPid, input: input + '\r' });
     } catch (error) {
       // 出错时清理资源
-      window['terminal'].stopStream(this.currentPid, streamId);
+      this.terminalApi.stopStream(this.currentPid, streamId);
       removeListener();
       throw error;
     }
@@ -194,7 +198,10 @@ export class TerminalService {
     if (!this.currentPid) {
       return Promise.reject('终端未初始化');
     }
-    return window['terminal'].interrupt(this.currentPid);
+    if (!this.terminalApi) {
+      return Promise.reject('Terminal not available in web mode');
+    }
+    return this.terminalApi.interrupt(this.currentPid);
   }
 
   /**
@@ -205,6 +212,9 @@ export class TerminalService {
     if (!this.currentPid) {
       return Promise.reject('终端未初始化');
     }
-    return window['terminal'].killProcess(this.currentPid, processName);
+    if (!this.terminalApi) {
+      return Promise.reject('Terminal not available in web mode');
+    }
+    return this.terminalApi.killProcess(this.currentPid, processName);
   }
 }

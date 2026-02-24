@@ -85,6 +85,7 @@ function collectProjectInfo(projectPath: string, projectName: string): CreatePro
 }
 
 export async function newProjectTool(prjRootPath: string, toolArgs: any, prjService: ProjectService, configService: ConfigService): Promise<ToolUseResult> {
+    if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
     let is_error = false;
     let toolResult: string;
 

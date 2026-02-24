@@ -121,6 +121,10 @@ export class ChatService {
 
   // 打开.history
   openHistoryFile(prjPath: string) {
+    if (!window['fs']) {
+      this.historyList = [];
+      return;
+    }
     // 打开项目下的.chat_history/.chat文件
     this.ensureChatHistoryFolder(prjPath);
     const historyPath = this.getChatHistoryFolderPath(prjPath) + '/.chat';
@@ -134,6 +138,7 @@ export class ChatService {
 
   // 保存.history
   saveHistoryFile(prjPath: string) {
+    if (!window['fs']) return;
     // 保存项目下的.chat_history/.chat文件
     this.ensureChatHistoryFolder(prjPath);
     const historyPath = this.getChatHistoryFolderPath(prjPath) + '/.chat';
@@ -164,6 +169,7 @@ export class ChatService {
    * @param prjPath 项目路径
    */
   private ensureChatHistoryFolder(prjPath: string): void {
+    if (!window['fs']) return;
     const folderPath = this.getChatHistoryFolderPath(prjPath);
     if (!window['fs'].existsSync(folderPath)) {
       window['fs'].mkdirSync(folderPath, { recursive: true });
@@ -180,6 +186,7 @@ export class ChatService {
     if (!sessionId || !chatList || chatList.length === 0) {
       return;
     }
+    if (!window['fs']) return;
 
     this.ensureChatHistoryFolder(prjPath);
     const filePath = this.getSessionHistoryFilePath(prjPath, sessionId);
@@ -201,6 +208,7 @@ export class ChatService {
     if (!sessionId) {
       return null;
     }
+    if (!window['fs']) return null;
 
     const filePath = this.getSessionHistoryFilePath(prjPath, sessionId);
 
@@ -445,9 +453,11 @@ export class ChatService {
       ].join('\n');
       
       try {
-        const logPath = this.projectService.projectRootPath + this.platformService.getPlatformSeparator() + 'stream_mock.txt';
-        const mockfile = window['fs'].readFileSync(logPath, 'utf-8');
-        mockText = mockfile;
+        if (window['fs']) {
+          const logPath = this.projectService.projectRootPath + this.platformService.getPlatformSeparator() + 'stream_mock.txt';
+          const mockfile = window['fs'].readFileSync(logPath, 'utf-8');
+          mockText = mockfile;
+        }
       } catch (error) {
         console.warn('读取流式数据失败:', error);
       }

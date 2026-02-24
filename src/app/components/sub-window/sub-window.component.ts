@@ -72,14 +72,15 @@ export class SubWindowComponent implements OnDestroy {
   }
 
   goMain() {
-    window['iWindow'].goMain(this.currentUrl);
+    if (window['iWindow']) window['iWindow'].goMain(this.currentUrl);
   }
 
   minimize() {
-    window['iWindow'].minimize();
+    if (window['iWindow']) window['iWindow'].minimize();
   }
 
   maximize() {
+    if (!window['iWindow']) return;
     if (window['iWindow'].isMaximized()) {
       window['iWindow'].unmaximize();
     } else {
@@ -89,6 +90,6 @@ export class SubWindowComponent implements OnDestroy {
   }
 
   close() {
-    window['iWindow'].close();
+    if (window['iWindow']) window['iWindow'].close();
   }
 }

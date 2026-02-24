@@ -39,11 +39,20 @@ export interface ValidationResult {
   meta?: any
 }
 
+// File system availability check
+function isFileSystemAvailable(): boolean {
+  return !!(window['fs'] && window['path']);
+}
+
 // 文件存储适配器 - 适配现有的 window['fs'] API
 const FileStorageAdapter = {
-  exists: (path: string) => window['fs'].existsSync(path),
-  read: (path: string) => window['fs'].readFileSync(path, 'utf-8'),
+  exists: (path: string) => isFileSystemAvailable() && window['fs'].existsSync(path),
+  read: (path: string) => {
+    if (!isFileSystemAvailable()) return '[]';
+    return window['fs'].readFileSync(path, 'utf-8');
+  },
   write: (path: string, content: string) => {
+    if (!isFileSystemAvailable()) return;
     const dir = window['path'].dirname(path);
     if (!window['fs'].existsSync(dir)) {
       window['fs'].mkdirSync(dir, { recursive: true });
@@ -177,17 +186,19 @@ function updateMetrics(sessionId: string, operation: string, cacheHit: boolean =
 export function getTodos(sessionId: string = 'default'): TodoItem[] {
   const now = Date.now()
   const cacheKey = sessionId
-  
+
   // 检查缓存
-  if (todoCache.has(cacheKey) && 
-      cacheTimestamp.has(cacheKey) && 
+  if (todoCache.has(cacheKey) &&
+      cacheTimestamp.has(cacheKey) &&
       now - cacheTimestamp.get(cacheKey)! < CACHE_TTL) {
     updateMetrics(sessionId, 'getTodos', true)
     return todoCache.get(cacheKey)!
   }
 
+  if (!isFileSystemAvailable()) return []
+
   updateMetrics(sessionId, 'getTodos', false)
-  
+
   const todoFile = `${window['path'].getAppDataPath()}/aily-todos/todos_${sessionId}.json`
   let todos: TodoItem[] = []
   
@@ -464,6 +475,7 @@ export function getNextTask(sessionId: string = 'default'): TodoItem | null {
 }
 
 export function clearTodoStorage(): void {
+  if (!isFileSystemAvailable()) return;
   // 删除所有存储文件
   try {
     const dir = `${window['path'].getAppDataPath()}/aily-todos`

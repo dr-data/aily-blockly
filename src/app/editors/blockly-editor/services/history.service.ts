@@ -1,5 +1,6 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
+import { ElectronService } from '../../../services/electron.service';
 
 export interface HistoryItem {
   id: string;
@@ -31,6 +32,8 @@ export class HistoryService {
   // Observable for UI to subscribe to history changes
   historySubject = new BehaviorSubject<HistoryItem[]>([]);
 
+  private electronService = inject(ElectronService);
+
   constructor() {}
 
   /**
@@ -39,6 +42,7 @@ export class HistoryService {
    * @param blocklyService BlocklyService实例（用于获取工作区内容）
    */
   init(projectPath: string, blocklyService: any) {
+    if (!this.electronService.isElectron) { return; }
     this.projectPath = projectPath;
     this.blocklyService = blocklyService;
     // Use window['path'] for path operations as per existing code style
@@ -62,6 +66,7 @@ export class HistoryService {
   }
 
   private ensureHistoryDir() {
+    if (!this.electronService.isElectron) { return; }
     if (!window['fs'].existsSync(this.historyPath)) {
       window['fs'].mkdirSync(this.historyPath);
       // Optional: Hide directory on Windows
@@ -74,6 +79,7 @@ export class HistoryService {
   }
 
   private loadIndex() {
+    if (!this.electronService.isElectron) { return; }
     if (window['fs'].existsSync(this.indexPath)) {
       try {
         const data = window['fs'].readFileSync(this.indexPath, 'utf-8');
@@ -91,11 +97,13 @@ export class HistoryService {
   }
 
   private saveIndex() {
+    if (!this.electronService.isElectron) { return; }
     window['fs'].writeFileSync(this.indexPath, JSON.stringify(this.index, null, 2));
     this.historySubject.next(this.index.versions);
   }
 
   createVersion(type: 'manual' | 'auto', content: any, note?: string) {
+    if (!this.electronService.isElectron) { return; }
     if (!this.projectPath) return;
 
     const contentStr = JSON.stringify(content, null, 2);
@@ -163,6 +171,7 @@ export class HistoryService {
   }
 
   getVersionContent(id: string): any {
+    if (!this.electronService.isElectron) { return null; }
     const filePath = window['path'].join(this.historyPath, `${id}.json`);
     if (window['fs'].existsSync(filePath)) {
       return JSON.parse(window['fs'].readFileSync(filePath, 'utf-8'));

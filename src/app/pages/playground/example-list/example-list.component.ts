@@ -290,6 +290,13 @@ export class ExampleListComponent implements OnInit, AfterViewInit, OnDestroy {
       .subscribe({
         next: async res => {
           try {
+            if (!this.electronService.isElectron) {
+              // Web mode: skip local file system operations, just open from cloud
+              this.projectService.projectOpen(res);
+              this.loadingExampleIndex = null;
+              return;
+            }
+
             // 直接添加随机数避免重名
             const randomNum = Math.floor(100000 + Math.random() * 900000);
             const uniqueName = `${item.name || 'cloud_project'}_${randomNum}`;
@@ -300,41 +307,41 @@ export class ExampleListComponent implements OnInit, AfterViewInit, OnDestroy {
             if (!window['fs'].existsSync(targetParent)) {
               window['fs'].mkdirSync(targetParent, { recursive: true });
             }
-            
+
             // 如果目标目录已存在，先删除它（确保干净复制）
             if (window['fs'].existsSync(targetPath)) {
               window['fs'].rmdirSync(targetPath, { recursive: true });
             }
-            
+
             console.log('复制解压文件:', res, '->', targetPath);
             // 使用 Move-Item 将下载/临时文件移动到目标项目目录
             // -Force 用于覆盖同名目标（如果存在）
             await this.crossPlatformCmdService.copyItem(res, targetPath, true, true);
-            
+
             // 验证复制是否成功
             if (!window['fs'].existsSync(targetPath)) {
               throw new Error(`复制失败：目标目录不存在 ${targetPath}`);
             }
-            
+
             // 等待一小段时间，确保文件系统操作完成
             await new Promise(resolve => setTimeout(resolve, 100));
 
             // 检查解压后的目录结构，可能有一个子目录包含实际项目文件
             let actualProjectPath = targetPath;
-            
+
             // 检查目标目录是否存在且可读
             if (!window['fs'].existsSync(targetPath)) {
               throw new Error(`目标目录不存在: ${targetPath}`);
             }
-            
+
             const files = window['fs'].readDirSync(targetPath);
-            
+
             // 如果目标目录只有一个子目录，且该子目录包含 package.json，则使用子目录
             if (files.length === 1) {
               const firstItem = files[0];
               const itemName = typeof firstItem === 'object' && firstItem !== null ? firstItem.name : firstItem;
               const subPath = `${targetPath}${this.platformService.getPlatformSeparator()}${itemName}`;
-              
+
               // 检查子目录是否是目录且包含 package.json
               if (window['fs'].isDirectory(subPath)) {
                 const subFiles = window['fs'].readDirSync(subPath);
@@ -342,7 +349,7 @@ export class ExampleListComponent implements OnInit, AfterViewInit, OnDestroy {
                   const fileName = typeof file === 'object' && file !== null ? file.name : file;
                   return fileName === 'package.json';
                 });
-                
+
                 if (hasPackageJson) {
                   actualProjectPath = subPath;
                   console.log('检测到嵌套目录结构，使用子目录:', actualProjectPath);

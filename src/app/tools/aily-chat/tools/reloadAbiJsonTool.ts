@@ -166,6 +166,7 @@ export async function reloadAbiJsonToolSimple(
     jsonData?: any;
   }
 ): Promise<ToolUseResult> {
+  if (!window['fs']) { return { is_error: true, content: 'Not available in web mode' }; }
   try {
     // 获取必要的服务实例
     // 注意：在实际使用中，这些服务应该通过依赖注入获取
