@@ -4,23 +4,17 @@ let _cachedServerUrl: string | null = null;
 let _cachedRegistryUrl: string | null = null;
 let _cachedToolWebUrl: string | null = null;
 
-// 从 process.env 读取初始值（如果可用）
+// 默认服务器地址
 function getInitialServerUrl(): string {
-  return (typeof process !== 'undefined' && window['env'].get("AILY_API_SERVER")) 
-    ? window['env'].get("AILY_API_SERVER")
-    : 'https://api.aily.pro';
+  return 'https://api.aily.pro';
 }
 
 function getInitialToolWebUrl(): string {
-  return (typeof process !== 'undefined' && window['env'].get("AILY_TOOL_WEB"))
-    ? window['env'].get("AILY_TOOL_WEB")
-    : 'https://tool.aily.pro';
+  return 'https://tool.aily.pro';
 }
 
 function getInitialRegistryUrl(): string {
-  return (typeof process !== 'undefined' && window['env'].get("AILY_NPM_REGISTRY"))
-    ? window['env'].get("AILY_NPM_REGISTRY")
-    : 'https://registry.diandeng.tech';
+  return 'https://registry.diandeng.tech';
 }
 
 // 动态获取服务器地址，优先使用缓存的值

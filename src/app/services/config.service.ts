@@ -9,6 +9,9 @@ import { API, setServerUrl, setRegistryUrl, setToolWebUrl } from '../configs/api
 })
 export class ConfigService {
 
+  // CDN URL for boards/libraries data (fallback for web mode)
+  private readonly WEB_RESOURCE_URL = 'https://rs1.aily.pro';
+
   data: AppConfig | any = {};
   
   // 数据加载状态标识
@@ -21,18 +24,15 @@ export class ConfigService {
    * 检查boards和libraries数据是否已加载完成
    */
   get isDataReady(): boolean {
-    const ready = this._isDataReady && 
-           (this.boardDict && Object.keys(this.boardDict).length > 0) &&
+    if (!this._isDataReady) return false;
+    const ready = (this.boardDict && Object.keys(this.boardDict).length > 0) &&
            (this.libraryDict && Object.keys(this.libraryDict).length > 0);
-    
     if (!ready) {
       console.log('[ConfigService] isDataReady=false', {
-        _isDataReady: this._isDataReady,
         boardDictSize: Object.keys(this.boardDict || {}).length,
         libraryDictSize: Object.keys(this.libraryDict || {}).length
       });
     }
-    
     return ready;
   }
 
@@ -43,8 +43,20 @@ export class ConfigService {
 
   async init() {
     if (!this.electronService.isElectron) {
-      console.log('[ConfigService] 非Electron环境，跳过数据加载，直接标记就绪');
-      // 非 Electron 环境下，跳过 loading 状态（没有数据源）
+      console.log('[ConfigService] Web模式，从远程加载boards/libraries数据');
+      try {
+        const [boardList, libraryList] = await Promise.all([
+          this.loadBoardList(),
+          this.loadLibraryList()
+        ]);
+        this.boardList = boardList;
+        this.boardList.forEach(board => { this.boardDict[board.name] = board; });
+        this.libraryList = libraryList;
+        this.libraryList.forEach(library => { this.libraryDict[library.name] = library; });
+        console.log(`[ConfigService] Web模式加载完成: ${this.boardList.length} boards, ${this.libraryList.length} libraries`);
+      } catch (e) {
+        console.error('[ConfigService] Web模式加载boards/libraries失败:', e);
+      }
       this._isDataReady = true;
       return;
     }
@@ -196,15 +208,19 @@ export class ConfigService {
    * 获取当前区域配置
    */
   getCurrentRegionConfig() {
+    if (!this.data?.regions) return null;
     const region = this.data.region || 'cn';
-    return this.data.regions && this.data.regions[region] ? this.data.regions[region] : this.data.regions['cn'];
+    return this.data.regions[region] || this.data.regions['cn'] || null;
   }
 
   /**
    * 获取当前区域的资源URL
    */
   getCurrentResourceUrl(): string {
-    return this.getCurrentRegionConfig()?.resource || '';
+    const config = this.getCurrentRegionConfig();
+    if (config?.resource) return config.resource;
+    // Fallback for web mode (no region config loaded)
+    return this.WEB_RESOURCE_URL;
   }
 
   /**
@@ -288,33 +304,39 @@ export class ConfigService {
   boardList = [];
   boardDict = {};
   async loadBoardList(): Promise<any[]> {
-    try {
-      let boardList: any = await lastValueFrom(
-        this.http.get(this.getCurrentResourceUrl() + '/boards.json', {
-          responseType: 'json',
-        }),
-      );
-      return boardList;
-    } catch (error) {
-      console.error('Failed to load board list:', error);
-      return [];
+    const primaryUrl = this.getCurrentResourceUrl() + '/boards.json';
+    const fallbackUrl = this.WEB_RESOURCE_URL + '/boards.json';
+    const urls = primaryUrl !== fallbackUrl ? [primaryUrl, fallbackUrl] : [primaryUrl];
+    for (const url of urls) {
+      try {
+        const result: any = await lastValueFrom(
+          this.http.get(url, { responseType: 'json' })
+        );
+        return result;
+      } catch (error) {
+        console.warn('Failed to load boards from', url, error);
+      }
     }
+    return [];
   }
 
   libraryList = [];
   libraryDict = {};
   async loadLibraryList(): Promise<any[]> {
-    try {
-      let libraryList: any = await lastValueFrom(
-        this.http.get(this.getCurrentResourceUrl() + '/libraries.json', {
-          responseType: 'json',
-        }),
-      );
-      return libraryList;
-    } catch (error) {
-      console.error('Failed to load library list:', error);
-      return [];
+    const primaryUrl = this.getCurrentResourceUrl() + '/libraries.json';
+    const fallbackUrl = this.WEB_RESOURCE_URL + '/libraries.json';
+    const urls = primaryUrl !== fallbackUrl ? [primaryUrl, fallbackUrl] : [primaryUrl];
+    for (const url of urls) {
+      try {
+        const result: any = await lastValueFrom(
+          this.http.get(url, { responseType: 'json' })
+        );
+        return result;
+      } catch (error) {
+        console.warn('Failed to load libraries from', url, error);
+      }
     }
+    return [];
   }
 
   // ==================== 新格式索引（结构化数据）====================
@@ -335,13 +357,28 @@ export class ConfigService {
     }
 
     console.log('[ConfigService] 开始加载 AI 硬件索引...');
-    const configFilePath = window['path'].getAppDataPath();
-    
-    await Promise.all([
-      this.loadAndCacheBoardIndex(configFilePath),
-      this.loadAndCacheLibraryIndex(configFilePath)
-    ]);
-    
+
+    if (this.electronService.isElectron) {
+      // Electron mode: load with local file caching
+      const configFilePath = window['path'].getAppDataPath();
+      await Promise.all([
+        this.loadAndCacheBoardIndex(configFilePath),
+        this.loadAndCacheLibraryIndex(configFilePath)
+      ]);
+    } else {
+      // Web mode: load directly from remote (no local file system)
+      const [boardIndex, libraryIndex] = await Promise.all([
+        this.loadBoardIndex(),
+        this.loadLibraryIndex()
+      ]);
+      if (boardIndex.length > 0) {
+        this.boardIndex = boardIndex;
+      }
+      if (libraryIndex.length > 0) {
+        this.libraryIndex = libraryIndex;
+      }
+    }
+
     this._hardwareIndexLoaded = true;
     console.log('[ConfigService] AI 硬件索引加载完成, boardIndex:', this.boardIndex?.length, 'libraryIndex:', this.libraryIndex?.length);
   }
