@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  nickname    String?
+  boardName   String   @map("board_name")
+  devMode     String?  @map("dev_mode")
+  framework   String?
+  packageJson Json?    @map("package_json")
+  storageKey  String   @map("storage_key")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  files           ProjectFile[]
+  compilationJobs CompilationJob[]
+
+  @@map("projects")
+}
+
+model ProjectFile {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id")
+  filePath    String   @map("file_path")
+  s3Key       String   @map("s3_key")
+  contentHash String?  @map("content_hash")
+  size        Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, filePath])
+  @@map("project_files")
+}
+
+model CompilationJob {
+  id        String            @id @default(uuid())
+  projectId String            @map("project_id")
+  status    CompilationStatus @default(QUEUED)
+  boardName String            @map("board_name")
+  boardFqbn String?           @map("board_fqbn")
+  outputKey String?           @map("output_key")
+  log       String?           @db.Text
+  error     String?           @db.Text
+  startedAt DateTime?         @map("started_at")
+  endedAt   DateTime?         @map("ended_at")
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("compilation_jobs")
+}
+
+model UserPreferences {
+  id              String   @id @default(uuid())
+  theme           String   @default("light")
+  locale          String   @default("en")
+  blocklyRenderer String   @default("zelos") @map("blockly_renderer")
+  serialConfig    Json?    @map("serial_config")
+  editorConfig    Json?    @map("editor_config")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("user_preferences")
+}
+
+enum CompilationStatus {
+  QUEUED
+  STARTED
+  COMPILING
+  UPLOADING
+  COMPLETED
+  FAILED
+  CANCELLED
+}

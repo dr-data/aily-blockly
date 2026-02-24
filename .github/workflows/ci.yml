@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feature/*]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-typecheck:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        workspace: [web, api, shared]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Typecheck shared
+        if: matrix.workspace == 'shared'
+        run: cd packages/shared && npm run typecheck
+
+      - name: Typecheck API
+        if: matrix.workspace == 'api'
+        run: |
+          cd apps/api
+          npm ci
+          npx prisma generate --schema=../../prisma/schema.prisma
+          npm run typecheck
+
+      - name: Lint & build web
+        if: matrix.workspace == 'web'
+        run: npm run build -- --configuration=production
+
+  build-api:
+    runs-on: ubuntu-latest
+    needs: lint-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install & build API
+        run: |
+          cd apps/api
+          npm ci
+          npx prisma generate --schema=../../prisma/schema.prisma
+          npm run build
+
+  build-web:
+    runs-on: ubuntu-latest
+    needs: lint-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install & build web
+        run: |
+          npm ci
+          npm run build -- --configuration=production

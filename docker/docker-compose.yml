@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aily-postgres
+    environment:
+      POSTGRES_DB: aily_blockly
+      POSTGRES_USER: aily
+      POSTGRES_PASSWORD: aily_dev_password
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U aily -d aily_blockly']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: aily-redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: aily-minio
+    environment:
+      MINIO_ROOT_USER: aily_minio
+      MINIO_ROOT_PASSWORD: aily_minio_secret
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: aily-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set aily http://minio:9000 aily_minio aily_minio_secret;
+      mc mb --ignore-existing aily/aily-projects;
+      mc mb --ignore-existing aily/aily-binaries;
+      exit 0;
+      "
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    container_name: aily-api
+    environment:
+      DATABASE_URL: postgresql://aily:aily_dev_password@postgres:5432/aily_blockly
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: aily_minio
+      S3_SECRET_KEY: aily_minio_secret
+      S3_BUCKET_PROJECTS: aily-projects
+      S3_BUCKET_BINARIES: aily-binaries
+      S3_FORCE_PATH_STYLE: 'true'
+      NODE_ENV: development
+      PORT: 3000
+    ports:
+      - '3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    volumes:
+      - ../apps/api/src:/app/src
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
