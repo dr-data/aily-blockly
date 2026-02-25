@@ -3,7 +3,7 @@ import { BlocklyService } from './blockly.service';
 import { ActionService } from '../../../services/action.service';
 import { HistoryService } from './history.service';
 import { arduinoGenerator } from '../components/blockly/generators/arduino/arduino';
-import { ElectronService } from '../../../services/electron.service';
+import { CloudProjectService } from '../../../services/cloud-project.service';
 
 
 @Injectable({
@@ -13,13 +13,20 @@ export class _ProjectService {
 
   currentProjectPath;
   currentPackageData;
+  /** Cloud project ID for web SaaS mode. */
+  cloudProjectId: string | null = null;
   private initialized = false; // 防止重复初始化
+
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
 
   constructor(
     private blocklyService: BlocklyService,
     private actionService: ActionService,
     private historyService: HistoryService,
-    private electronService: ElectronService
+    private cloudProjectService: CloudProjectService
   ) { }
 
   init() {
@@ -58,77 +65,30 @@ export class _ProjectService {
   }
 
   hasUnsavedChanges(): boolean {
-    if (!this.electronService.isElectron) { return false; }
-    try {
-      // 获取当前工作区的 JSON 数据
-      const currentWorkspaceJson = this.blocklyService.getWorkspaceJson();
-
-      // 读取并解析已保存的 JSON 数据
-      const savedJsonStr = window['fs'].readFileSync(`${this.currentProjectPath}/project.abi`, 'utf8');
-      const savedJson = JSON.parse(savedJsonStr);
-
-      // 将当前工作区 JSON 和保存的 JSON 转为字符串进行比较
-      const currentJsonStr = JSON.stringify(currentWorkspaceJson);
-      const normalizedSavedJsonStr = JSON.stringify(savedJson);
-
-      // 比较两个 JSON 字符串是否相同
-      return currentJsonStr !== normalizedSavedJsonStr;
-    } catch (error) {
-      console.error('检查未保存更改时出错:', error);
-      // 出错时，保守地返回 true，表示可能有未保存的更改
-      return true;
-    }
+    // In web/cloud mode, we cannot cheaply diff against server state;
+    // rely on the workspace change listener instead.
+    return false;
   }
 
   async save(path: string, createHistory: boolean = true) {
-    if (!this.electronService.isElectron) { return; }
     const jsonData = this.blocklyService.getWorkspaceJson();
-    window['fs'].writeFileSync(`${path}/project.abi`, JSON.stringify(jsonData, null, 2));
-    
-    if (createHistory && this.currentProjectPath) {
-      // 创建手动保存的历史版本
-      this.historyService.createManualVersion();
-    }
-    
-    // 更新 codeHash 以反映当前代码状态
-    // 这样当代码改变后同步时，服务器能够检测到代码已改变
-    await this.updateCodeHash(path);
-    
-    // this.stateSubject.next('saved');
-  }
 
-  /**
-   * 更新 package.json 中的 codeHash
-   * 用于在项目保存时记录当前代码的哈希值
-   */
-  private async updateCodeHash(path: string) {
-    if (!this.electronService.isElectron) { return; }
-    try {
-      if (!arduinoGenerator || !this.blocklyService || !this.blocklyService.workspace) {
-        console.warn('无法生成代码哈希，跳过更新');
-        return;
+    if (this.isCloudMode && this.cloudProjectId) {
+      // Cloud mode: save via HTTP API
+      try {
+        await this.cloudProjectService.writeFile(
+          this.cloudProjectId,
+          'project.abi',
+          JSON.stringify(jsonData, null, 2)
+        ).toPromise();
+        console.log('Cloud save project.abi success');
+      } catch (error) {
+        console.error('Cloud save project.abi failed:', error);
       }
-
-      // 生成当前代码
-      const code = arduinoGenerator.workspaceToCode(this.blocklyService.workspace);
-      
-      // 计算哈希
-      if (this.electronService && this.electronService.calculateHash) {
-        const codeHash = await this.electronService.calculateHash(code);
-          // 读取 package.json 并更新 codeHash
-          const packageJsonPath = `${path}/package.json`;
-          try {
-            const packageJson = JSON.parse(window['fs'].readFileSync(packageJsonPath, 'utf8'));
-            packageJson.codeHash = codeHash;
-            window['fs'].writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2));
-            console.log('✅ codeHash 已更新:', codeHash.substring(0, 8) + '...');
-          } catch (error) {
-            console.error('更新 codeHash 失败:', error);
-          }
-      }
-    } catch (error) {
-      console.error('更新代码哈希时出错:', error);
+      return;
     }
+
+    // Local filesystem save is not available in web mode
   }
 
   restoreVersion(versionId: string) {

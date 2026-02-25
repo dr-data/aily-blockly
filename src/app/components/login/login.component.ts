@@ -8,7 +8,6 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Subject, takeUntil, interval, Subscription } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { NzMessageService } from 'ng-zorro-antd/message';
-import { ElectronService } from '../../services/electron.service';
 import sha256 from 'crypto-js/sha256';
 import { AltchaComponent } from './altcha/altcha.component';
 
@@ -60,7 +59,6 @@ export class LoginComponent implements OnDestroy {
   constructor(
     private authService: AuthService,
     private message: NzMessageService,
-    private electronService: ElectronService,
     private translate: TranslateService,
   ) {
     // 监听登录状态，控制组件显隐
@@ -358,19 +356,10 @@ export class LoginComponent implements OnDestroy {
       // 直接通过 HTTP 请求启动 GitHub OAuth 流程
       this.authService.startGitHubOAuth().subscribe({
         next: (response) => {
-          // 使用 ElectronService 在系统浏览器中打开授权页面
-          if (this.electronService.isElectron) {
-            this.electronService.openUrl(response.authorization_url);
-            this.message.info(
-              this.translate.instant('LOGIN.REDIRECTING_GITHUB'),
-            );
-          } else {
-            // 如果不在 Electron 环境中，使用 window.open 作为降级方案
-            window.open(response.authorization_url, '_blank');
-            this.message.info(
-              this.translate.instant('LOGIN.REDIRECTING_GITHUB'),
-            );
-          }
+          window.open(response.authorization_url, '_blank');
+          this.message.info(
+            this.translate.instant('LOGIN.REDIRECTING_GITHUB'),
+          );
         },
         error: (error) => {
           console.error('启动 GitHub OAuth 失败:', error);

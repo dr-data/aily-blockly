@@ -1,11 +1,9 @@
 import { Injectable } from '@angular/core';
 import { Subject, Observable, BehaviorSubject } from 'rxjs';
-import { ElectronService } from './electron.service';
-
 /**
  * AT 命令服务 - 基于 Node.js serialport
  * 用于 ESP32 SSCMA 固件的运行时配置
- * 
+ *
  * 文档参考: sscma_at.md
  */
 @Injectable({
@@ -37,7 +35,7 @@ export class SSCMACommandService {
   }> = [];
   private isProcessingQueue = false;
 
-  constructor(private electronService: ElectronService) {
+  constructor() {
     // 暴露到 window 以便调试
     try {
       (window as any).atService = this;

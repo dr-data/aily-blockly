@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { S3Service } from '../../s3/s3.service';
 import { createHash } from 'crypto';
@@ -10,14 +10,29 @@ export class FileService {
     private s3: S3Service,
   ) {}
 
-  async listFiles(projectId: string) {
+  private async verifyProjectOwnership(projectId: string, userId: string) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { userId: true },
+    });
+    if (!project) {
+      throw new NotFoundException(`Project ${projectId} not found`);
+    }
+    if (project.userId !== userId) {
+      throw new ForbiddenException('Access denied');
+    }
+  }
+
+  async listFiles(projectId: string, userId: string) {
+    await this.verifyProjectOwnership(projectId, userId);
     return this.prisma.projectFile.findMany({
       where: { projectId },
       orderBy: { filePath: 'asc' },
     });
   }
 
-  async getFile(projectId: string, filePath: string) {
+  async getFile(projectId: string, filePath: string, userId: string) {
+    await this.verifyProjectOwnership(projectId, userId);
     const file = await this.prisma.projectFile.findUnique({
       where: { projectId_filePath: { projectId, filePath } },
     });
@@ -30,7 +45,8 @@ export class FileService {
     return { ...file, content };
   }
 
-  async putFile(projectId: string, filePath: string, content: string) {
+  async putFile(projectId: string, filePath: string, content: string, userId: string) {
+    await this.verifyProjectOwnership(projectId, userId);
     const s3Key = this.s3.getProjectFileKey(projectId, filePath);
     const contentHash = createHash('sha256').update(content).digest('hex');
     const size = Buffer.byteLength(content, 'utf-8');
@@ -44,7 +60,8 @@ export class FileService {
     });
   }
 
-  async deleteFile(projectId: string, filePath: string) {
+  async deleteFile(projectId: string, filePath: string, userId: string) {
+    await this.verifyProjectOwnership(projectId, userId);
     const file = await this.prisma.projectFile.findUnique({
       where: { projectId_filePath: { projectId, filePath } },
     });
@@ -59,8 +76,8 @@ export class FileService {
     });
   }
 
-  async getFileTree(projectId: string) {
-    const files = await this.listFiles(projectId);
+  async getFileTree(projectId: string, userId: string) {
+    const files = await this.listFiles(projectId, userId);
     return this.buildFileTree(files.map((f) => f.filePath));
   }
 

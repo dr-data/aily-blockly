@@ -2,11 +2,10 @@ import { Component, ElementRef, ViewChild } from '@angular/core';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
-import { ElectronService } from '../../services/electron.service';
 import { UiService } from '../../services/ui.service';
-import { ProjectService } from '../../services/project.service';
-import { TerminalService } from './terminal.service';
+import { WsTerminalService } from '../../services/ws-terminal.service';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-terminal',
@@ -21,11 +20,12 @@ export class TerminalComponent {
   fitAddon;
   clipboardAddon;
 
+  private wsSessionId: string | null = null;
+  private wsOutputSub: Subscription | null = null;
+
   constructor(
-    private electronService: ElectronService,
     private uiService: UiService,
-    private projectService: ProjectService,
-    private terminalService: TerminalService,
+    private wsTerminalService: WsTerminalService,
   ) { }
 
   close() {
@@ -34,9 +34,6 @@ export class TerminalComponent {
 
   clear() {
     this.terminal.write('\x1bc');
-    if (this.electronService.isElectron) {
-      this.terminalService.send('clear\r');
-    }
   }
 
   async ngAfterViewInit() {
@@ -49,28 +46,24 @@ export class TerminalComponent {
     });
     this.terminal.open(this.terminalEl.nativeElement);
 
-    if (this.electronService.isElectron) {
-      await this.nodePtyInit();
-    } else {
-      await this.cloudPtyInit();
-    }
+    await this.cloudPtyInit();
 
     this.fitContainer();
     this.listenRightClick();
 
     this.terminal.onData(input => {
-      this.terminalService.send(input);
+      if (this.wsSessionId) {
+        this.wsTerminalService.write(this.wsSessionId, input);
+      }
     });
-
-    if (window['terminal']) {
-      window['terminal'].onData((data) => {
-        this.terminal.write(data);
-      });
-    }
   }
 
   ngOnDestroy(): void {
-    this.closeNodePty();
+    if (this.wsSessionId) {
+      this.wsOutputSub?.unsubscribe();
+      this.wsTerminalService.close(this.wsSessionId);
+      this.wsSessionId = null;
+    }
     this.terminalEl.nativeElement.removeEventListener('contextmenu', this.contextMenuListener);
     this.resizeObserver?.disconnect();
     this.terminal.dispose();
@@ -88,10 +81,10 @@ export class TerminalComponent {
       }
       this.resizeTimeout = setTimeout(() => {
         this.fitAddon.fit();
-        if (this.electronService.isElectron) {
-          const dimensions = this.fitAddon.proposeDimensions();
-          if (dimensions && dimensions.cols && dimensions.rows) {
-            this.terminalService.resize({ cols: dimensions.cols, rows: dimensions.rows });
+        const dimensions = this.fitAddon.proposeDimensions();
+        if (dimensions && dimensions.cols && dimensions.rows) {
+          if (this.wsSessionId) {
+            this.wsTerminalService.resize(this.wsSessionId, dimensions.cols, dimensions.rows);
           }
         }
       }, 100);
@@ -99,7 +92,7 @@ export class TerminalComponent {
     this.resizeObserver.observe(this.terminalEl.nativeElement);
   }
 
-  // 监听右键点击, 咱贴文本
+  // 监听右键点击, 粘贴文本
   contextMenuListener;
   listenRightClick() {
     this.clipboardAddon = new ClipboardAddon();
@@ -107,50 +100,44 @@ export class TerminalComponent {
     this.contextMenuListener = (event) => {
       event.preventDefault();
       navigator.clipboard.readText().then(text => {
-        if (text) {
-          this.terminalService.send(text);
+        if (text && this.wsSessionId) {
+          this.wsTerminalService.write(this.wsSessionId, text);
         }
       }).catch(err => {
-        console.error('获取剪贴板内容失败:', err);
+        console.error('Failed to read clipboard:', err);
       });
     };
     this.terminalEl.nativeElement.addEventListener('contextmenu', this.contextMenuListener);
 
     // 添加复制功能
     this.terminal.attachCustomKeyEventHandler((event: KeyboardEvent) => {
-      // Ctrl+Shift+C 用于复制
       if (event.type === 'keydown' && event.ctrlKey && event.key === 'c') {
         if (this.terminal.hasSelection()) {
           this.clipboardAddon.copy();
-          return false; // 阻止事件继续传播
+          return false;
         }
       }
-      // 也可以添加 Ctrl+Shift+V 用于粘贴
       if (event.type === 'keydown' && event.ctrlKey && event.key === 'v') {
         navigator.clipboard.readText().then(text => {
-          if (text) {
-            this.terminalService.send(text);
+          if (text && this.wsSessionId) {
+            this.wsTerminalService.write(this.wsSessionId, text);
           }
         });
         return false;
       }
-      return true; // 允许其他键盘事件正常处理
-    });
-  }
-
-  async nodePtyInit() {
-    await this.terminalService.create({
-      cols: 120,
-      rows: 200,
-      cwd: this.projectService.currentProjectPath
+      return true;
     });
   }
 
   async cloudPtyInit() {
-    // 初始化云端工具
-  }
-
-  closeNodePty() {
-    this.terminalService.close();
+    try {
+      const session = await this.wsTerminalService.create(120, 200);
+      this.wsSessionId = session.sessionId;
+      this.wsOutputSub = this.wsTerminalService.onOutput(session.sessionId).subscribe((data) => {
+        this.terminal.write(data);
+      });
+    } catch (err) {
+      this.terminal.writeln('Failed to connect to remote terminal: ' + (err?.message || err));
+    }
   }
 }

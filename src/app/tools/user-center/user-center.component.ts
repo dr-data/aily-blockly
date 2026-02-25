@@ -5,7 +5,6 @@ import { CommonModule } from '@angular/common';
 import { AuthService, LoginRequest, RegisterRequest } from '../../services/auth.service';
 import sha256 from 'crypto-js/sha256';
 import { Subject, takeUntil } from 'rxjs';
-import { ElectronService } from '../../services/electron.service';
 import { NzModalService } from 'ng-zorro-antd/modal';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { LoginComponent } from '../../components/login/login.component';
@@ -37,8 +36,6 @@ export class UserCenterComponent {
   private destroy$ = new Subject<void>();
   private message = inject(NzMessageService);
   private authService = inject(AuthService);
-  private electronService = inject(ElectronService);
-
   userInfo = {
     username: '',
     password: '',
@@ -320,8 +317,7 @@ export class UserCenterComponent {
         next: (response) => {
           loadingMessage.messageId && this.message.remove(loadingMessage.messageId);
           
-          // 使用 Electron 打开浏览器
-          this.electronService.openUrl(response.target_url);
+          window.open(response.target_url, '_blank');
           this.message.success('已打开浏览器，正在跳转...');
         },
         error: (error) => {

@@ -12,7 +12,6 @@ import { NzMessageService } from 'ng-zorro-antd/message';
 import { AuthService } from '../../services/auth.service';
 import { LoginDialogComponent } from '../../main-window/components/login-dialog/login-dialog.component';
 import { NzModalService } from 'ng-zorro-antd/modal';
-import { ElectronService } from '../../services/electron.service';
 import { distinctUntilChanged } from 'rxjs/operators';
 import { PlatformService } from "../../services/platform.service";
 import { CrossPlatformCmdService } from "../../services/cross-platform-cmd.service";
@@ -52,7 +51,6 @@ export class CloudSpaceComponent {
     private message: NzMessageService,
     private authService: AuthService,
     private modal: NzModalService,
-    private electronService: ElectronService,
     private platformService: PlatformService,
     private crossPlatformCmdService: CrossPlatformCmdService
   ) { }
@@ -127,20 +125,8 @@ export class CloudSpaceComponent {
           const uniqueName = `${item.name || 'cloud_project'}_${randomNum}`;
           const targetPath = this.projectService.projectRootPath + this.platformService.getPlatformSeparator() + uniqueName;
 
-          // 使用 Move-Item 将下载/临时文件移动到目标项目目录
-          // -Force 用于覆盖同名目标（如果存在）
-          await this.crossPlatformCmdService.copyItem(res, targetPath, true, true);
-
-          // 更新 package.json 中的项目信息
-          const packageJson = JSON.parse(this.electronService.readFile(`${targetPath}/package.json`));
-          packageJson.nickname = item.nickname
-          packageJson.description = item.description || ''
-          packageJson.doc_url = item.doc_url || ''
-          packageJson.keywords = item?.tags ? JSON.parse(item.tags) : []
-          packageJson.cloudId = item.id;
-
-          this.electronService.writeFile(`${targetPath}/package.json`, JSON.stringify(packageJson, null, 2));
-          this.projectService.projectOpen(targetPath);
+          // In web mode, open cloud project directly
+          this.projectService.projectOpen(res);
         } catch (e) {
           console.error('打开项目失败', e);
           this.message.error('打开项目失败');

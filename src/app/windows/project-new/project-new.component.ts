@@ -5,7 +5,6 @@ import { FormsModule } from '@angular/forms';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzInputModule } from 'ng-zorro-antd/input';
 import { NzStepsModule } from 'ng-zorro-antd/steps';
-import { ElectronService } from '../../services/electron.service';
 import { ProjectService } from '../../services/project.service';
 import { ConfigService } from '../../services/config.service';
 import { NzSelectModule } from 'ng-zorro-antd/select';
@@ -59,7 +58,6 @@ export class ProjectNewComponent {
   }
 
   constructor(
-    private electronService: ElectronService,
     private projectService: ProjectService,
     private configService: ConfigService,
     private npmService: NpmService,
@@ -68,10 +66,6 @@ export class ProjectNewComponent {
   ) { }
 
   async ngOnInit() {
-    if (this.electronService.isElectron) {
-      const pt = this.platformService.getPlatformSeparator();
-      this.newProjectData.path = window['path'].getUserDocuments() + `${pt}aily-project${pt}`;
-    }
     await this.configService.init();
     this._boardList = this.process(this.configService.boardList);
     this.boardList = JSON.parse(JSON.stringify(this._boardList));
@@ -160,11 +154,11 @@ export class ProjectNewComponent {
   }
 
   openUrl(url) {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 
   help() {
-    this.electronService.openUrl("https://github.com/ailyProject/aily-blockly-boards/blob/main/readme.md");
+    window.open("https://github.com/ailyProject/aily-blockly-boards/blob/main/readme.md", '_blank');
   }
 }
 

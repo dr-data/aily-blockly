@@ -18,7 +18,7 @@ import { McpService } from './services/mcp.service';
 import { ProjectService } from '../../services/project.service';
 import { CmdService } from '../../services/cmd.service';
 import { PlatformService } from '../../services/platform.service';
-import { ElectronService } from '../../services/electron.service';
+import { ChatApiService } from '../../services/chat-api.service';
 import { newProjectTool } from './tools/createProjectTool';
 import { executeCommandTool } from './tools/executeCommandTool';
 import { askApprovalTool } from './tools/askApprovalTool';
@@ -1002,22 +1002,48 @@ export class AilyChatComponent implements OnDestroy {
     return '';
   }
 
+  /**
+   * Creates a file system adapter that matches the electronService API shape
+   * (exists, readFile, writeFile) using window['fs'] globals.
+   * Used to pass to tool handlers that were originally designed for ElectronService.
+   */
+  private createFileSystemAdapter(): any {
+    const fs = window['fs'];
+    if (!fs) {
+      return {
+        exists: () => false,
+        readFile: () => '',
+        writeFile: () => {},
+      };
+    }
+    return {
+      exists: (path: string) => fs.existsSync?.(path) ?? false,
+      readFile: (path: string) => fs.readFileSync?.(path, 'utf-8') ?? '',
+      writeFile: (path: string, content: string) => fs.writeFileSync?.(path, content, 'utf-8'),
+    };
+  }
+
   // 内置工具
   tools: Tool[] = TOOLS;
 
   // 关键信息获取
   getKeyInfo = async () => {
-    const shell = await window['terminal'].getShell();
+    const shell = window['terminal'] ? await window['terminal'].getShell() : 'web';
+    const appDataPath = window['path']?.getAppDataPath?.() || 'N/A (web mode)';
+    const libraryConversionPath = this.getCurrentProjectPath()
+      ? this.getCurrentProjectPath()
+      : (window['path']?.join ? window['path'].join(appDataPath, 'libraries') : 'N/A (web mode)');
+    const osType = window['platform']?.type || navigator.platform || 'web';
     return `
 <keyinfo>
 项目存放根路径(**rootFolder**): ${this.projectService.projectRootPath || '无'}
 当前项目路径(**path**): ${this.getCurrentProjectPath() || '无'}
 当前项目库存放路径(**librariesPath**): ${this.getCurrentProjectLibrariesPath() || '无'}
-appDataPath(**appDataPath**): ${window['path'].getAppDataPath() || '无'}
+appDataPath(**appDataPath**): ${appDataPath}
  - 包含SDK文件、编译器工具等，boards.json-开发板列表 libraries.json-库列表 等缓存到此路径
-转换库存放路径(**libraryConversionPath**): ${this.getCurrentProjectPath() ? this.getCurrentProjectPath() : (window['path'].join(window['path'].getAppDataPath(), 'libraries') || '无')}
+转换库存放路径(**libraryConversionPath**): ${libraryConversionPath}
 当前使用的语言(**lang**)： ${this.configService.data.lang || 'zh-cn'}
-操作系统(**os**): ${window['platform'].type || 'unknown'}
+操作系统(**os**): ${osType}
 当前命令行终端(**terminal**): ${shell || 'unknown'}
 </keyinfo>
 <keyinfo>
@@ -1069,7 +1095,7 @@ Do not create non-existent boards and libraries.
     private translate: TranslateService,
     private noticeService: NoticeService,
     private platformService: PlatformService,
-    private electronService: ElectronService,
+    private chatApiService: ChatApiService,
     private ailyChatConfigService: AilyChatConfigService,
     private onboardingService: OnboardingService,
     private absAutoSyncService: AbsAutoSyncService
@@ -2158,7 +2184,7 @@ ${JSON.stringify(errData)}
                         console.log('去重后的卸载库列表:', uniqueLibs);
 
                         // 检查库是否正在使用中
-                        const separator = this.platformService.getPlatformSeparator();
+                        const separator = this.platformService?.getPlatformSeparator() || '/';
                         const libsInUse: string[] = [];
 
                         for (const libPackageName of uniqueLibs as string[]) {
@@ -2167,8 +2193,8 @@ ${JSON.stringify(errData)}
                             const libBlockPath = libPackagePath + `${separator}block.json`;
 
                             // 检查 block.json 文件是否存在
-                            if (this.electronService.exists(libBlockPath)) {
-                              const blocksData = JSON.parse(this.electronService.readFile(libBlockPath));
+                            if (window['fs']?.existsSync?.(libBlockPath)) {
+                              const blocksData = JSON.parse(window['fs'].readFileSync(libBlockPath, 'utf-8'));
                               const abiJson = JSON.stringify(this.blocklyService.getWorkspaceJson());
 
                               // 检查工作区中是否使用了该库的任何块
@@ -3063,7 +3089,7 @@ ${JSON.stringify(errData)}
                       this.startToolCall(toolCallId, data.tool_name, "加载 图形化代码...", toolArgs);
                     }
                     // this.startToolCall(toolCallId, data.tool_name, `同步 ABS 文件 (${toolArgs.operation})...`, toolArgs);
-                    toolResult = await syncAbsFileHandler(toolArgs, this.projectService, this.electronService, this.absAutoSyncService);
+                    toolResult = await syncAbsFileHandler(toolArgs, this.projectService, this.createFileSystemAdapter(), this.absAutoSyncService);
                     if (toolResult?.is_error) {
                       resultState = "warn";
                       resultText = '项目文件 同步失败';

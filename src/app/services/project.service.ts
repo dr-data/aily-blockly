@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { UiService } from './ui.service';
-import { ElectronService } from './electron.service';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { pinyin } from "pinyin-pro";
 import { Router } from '@angular/router';
@@ -19,7 +18,8 @@ import { WorkflowService } from './workflow.service';
 import { TranslateService } from '@ngx-translate/core';
 import { NoticeService } from './notice.service';
 
-const pt = (window as any)?.electronAPI?.platform?.pt || '/';
+// Platform path separator: always '/' in web mode
+const pt: string = '/';
 
 interface ProjectPackageData {
   name: string;
@@ -68,7 +68,6 @@ export class ProjectService {
 
   constructor(
     private uiService: UiService,
-    private electronService: ElectronService,
     private message: NzMessageService,
     private router: Router,
     private cmdService: CmdService,
@@ -82,42 +81,10 @@ export class ProjectService {
   ) {
   }
 
-  // 初始化UI服务，这个init函数仅供main-window使用
+  // 初始化服务，仅供main-window使用
   async init() {
-    if (this.electronService.isElectron) {
-      window['ipcRenderer'].on('window-receive', async (event, message) => {
-        console.log('window-receive', message);
-        if (message.data.action == 'open-project') {
-          this.projectOpen(message.data.path);
-        } else {
-          return;
-        }
-        // 反馈完成结果
-        if (message.messageId) {
-          window['ipcRenderer'].send('main-window-response', {
-            messageId: message.messageId,
-            result: "success"
-          });
-        }
-      });
-
-      // 监听来自文件关联的打开请求
-      window['ipcRenderer'].on('open-project-from-file', async (event, projectPath) => {
-        console.log('Received open-project-from-file event:', projectPath);
-        try {
-          await this.projectOpen(projectPath);
-          console.log('Successfully opened project from file association');
-        } catch (error) {
-          console.error('Error opening project from file association:', error);
-          this.message.error(this.translate.instant('PROJECT.CANNOT_OPEN_PROJECT') + error.message);
-        }
-      });
-
-      this.projectRootPath = (await window['env'].get("AILY_PROJECT_PATH")).replace('%HOMEPATH%\\Documents\\', window['path'].getUserDocuments() + this.platformService.getPlatformSeparator());
-      // if (!this.currentProjectPath) {
-      //   this.currentProjectPath = this.projectRootPath;
-      // }
-    }
+    // In web mode, project root path is managed by the server
+    this.projectRootPath = '';
   }
 
   // 检测字符串是否包含中文字符
@@ -126,88 +93,28 @@ export class ProjectService {
     return chineseRegex.test(str);
   }
 
-  // 新建项目
-  async projectNew(newProjectData: NewProjectData) {
-    if (!window['fs'] || !window['path']) {
-      this.message.error('Project creation is not available in web mode');
-      return;
-    }
-    try {
-      // console.log('newProjectData: ', newProjectData);
-      const appDataPath = window['path'].getAppDataPath();
-      // const projectPath = (newProjectData.path + newProjectData.name).replace(/\s/g, '_');
-      const projectPath = window['path'].join(newProjectData.path, newProjectData.name.replace(/\s/g, '_'));
-      const boardPackage = newProjectData.board.name + '@' + newProjectData.board.version;
-
-      this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('PROJECT.CREATING_PROJECT') });
-      await this.cmdService.runAsync(`npm install ${boardPackage} --prefix "${appDataPath}"`);
-      // const templatePath = `${appDataPath}${pt}node_modules${pt}${newProjectData.board.name}${pt}template`;
-      const templatePath = window['path'].join(appDataPath, 'node_modules', newProjectData.board.name, 'template');
-      // 创建项目目录
-      await this.crossPlatformCmdService.createDirectory(projectPath, true);
-      // 复制模板文件到项目目录
-      await this.crossPlatformCmdService.copyItem(`${templatePath}${pt}*`, projectPath, true, true);
-
-      // 3. 修改package.json文件
-      const packageJson = JSON.parse(window['fs'].readFileSync(`${projectPath}/package.json`));
-      if (this.containsChineseCharacters(newProjectData.name)) {
-        packageJson.name = pinyin(newProjectData.name, {
-          toneType: "none",
-          separator: ""
-        }).replace(/\s/g, '_');
-      } else {
-        packageJson.name = newProjectData.name;
-      }
-      // 设置开发框架
-      packageJson.devmode = newProjectData.devmode;
-
-      window['fs'].writeFileSync(`${projectPath}/package.json`, JSON.stringify(packageJson, null, 2));
-
-      this.uiService.updateFooterState({ state: 'done', text: this.translate.instant('PROJECT.PROJECT_CREATED') });
-      // 此后就是打开项目(projectOpen)的逻辑，理论可复用，由于此时在新建项目窗口，因此要告知主窗口，进行打开项目操作
-      await window['iWindow'].send({ to: 'main', data: { action: 'open-project', path: projectPath } });
-
-      // if (closeWindow) {
-      //   this.uiService.closeWindow();
-      // }
-    } catch (error) {
-      this.message.error(this.translate.instant('PROJECT.CREATE_FAILED') + ": " + error.message);
-      this.uiService.updateFooterState({ state: 'error', text: this.translate.instant('PROJECT.CREATE_FAILED') });
-    }
+  // 新建项目 (web mode: project creation handled by cloud API)
+  async projectNew(_newProjectData: NewProjectData) {
+    this.message.error('Project creation should use the cloud API in web mode');
   }
 
   // 打开项目
   async projectOpen(projectPath = this.currentProjectPath) {
     await this.close();
     await new Promise(resolve => setTimeout(resolve, 100));
-    // 判断路径是否存在 (skip filesystem check in web mode)
-    if (window['path']?.isExists && !this.electronService.exists(projectPath)) {
-      this.removeRecentlyProject({ path: projectPath })
-      return this.message.error(this.translate.instant('PROJECT.PATH_NOT_EXIST'));
-    }
     this.stateSubject.next('loading');
 
     // 更新当前项目路径和包数据
     this.currentProjectPath = projectPath;
 
-    const abiIsExist = window['path']?.isExists ? window['path'].isExists(projectPath + '/project.abi') : false;
-    if (abiIsExist) {
-      // 打开blockly编辑器
-      this.router.navigate(['/main/blockly-editor'], {
-        queryParams: {
-          path: projectPath
-        },
-        replaceUrl: true
-      });
-    } else {
-      // 打开代码编辑器
-      this.router.navigate(['/main/code-editor'], {
-        queryParams: {
-          path: projectPath
-        },
-        replaceUrl: true
-      });
-    }
+    // In web mode, default to blockly editor; the editor will determine the correct view
+    // based on project data from the cloud API
+    this.router.navigate(['/main/blockly-editor'], {
+      queryParams: {
+        path: projectPath
+      },
+      replaceUrl: true
+    });
   }
 
   // 保存项目
@@ -229,35 +136,8 @@ export class ProjectService {
   }
 
 
-  saveAs(path) {
-    if (!window['fs']) {
-      this.message.error('Save As is not available in web mode');
-      return;
-    }
-    //在当前路径下创建一个新的目录
-    path = path.replace(/\s/g, '_');
-    window['fs'].mkdirSync(path);
-    // 复制项目目录到新路径
-    window['fs'].copySync(this.currentProjectPath, path);
-    // 修改package.json文件
-    this.save(path);
-    // 修改package.json文件
-    const packageJson = JSON.parse(window['fs'].readFileSync(`${path}/package.json`));
-    // 获取新的项目名称
-    let name = path.split('\\').pop();
-    if (this.containsChineseCharacters(name)) {
-      packageJson.name = pinyin(name, {
-        toneType: "none",
-        separator: ""
-      }).replace(/\s/g, '_');
-    } else {
-      packageJson.name = name;
-    }
-    window['fs'].writeFileSync(`${path}/package.json`, JSON.stringify(packageJson, null, 2));
-    // 修改当前项目路径
-    this.currentProjectPath = path;
-    this.currentPackageData = packageJson;
-    this.addRecentlyProject({ name: this.currentPackageData.name, path: path, nickname: this.currentPackageData.nickname || this.currentPackageData.name });
+  saveAs(_path) {
+    this.message.error('Save As is not available in web mode');
   }
 
   async close() {
@@ -482,95 +362,29 @@ export class ProjectService {
     return Object.keys(prjPackageJson.dependencies).find(dep => dep.startsWith('@aily-project/board-'));
   }
 
-  // 获取开发板模块的package.json
+  // 获取开发板模块的package.json (web: managed by server)
   async getBoardPackageJson() {
-    if (!window['fs']) {
-      return null;
-    }
-    const boardModule = await this.getBoardModule();
-    const boardPackageJsonPath = `${this.currentProjectPath}/node_modules/${boardModule}/package.json`;
-    return JSON.parse(this.electronService.readFile(boardPackageJsonPath));
+    return null;
   }
 
-  // 获取开发板配置文件board.json
-  async getBoardJson() {
-    if (!window['fs']) {
-      throw new Error('Board config is not available in web mode');
-    }
-    const boardModule = await this.getBoardModule();
-    if (!boardModule) {
-      throw new Error('未找到开发板模块');
-    }
-    const boardJsonPath = `${this.currentProjectPath}/node_modules/${boardModule}/board.json`;
-    if (!window['fs'].existsSync(boardJsonPath)) {
-      throw new Error('开发板配置文件不存在: ' + boardJsonPath);
-    }
-    return JSON.parse(this.electronService.readFile(boardJsonPath));
+  // 获取开发板配置文件board.json (web: managed by server)
+  async getBoardJson(): Promise<any> {
+    return null;
   }
 
-  // 获取开发板根目录路下得特殊配置文件，如 ESP32 需要的 partitions.csv
-  async getBoardFile(fileName: string) {
-    if (!window['fs']) {
-      return null;
-    }
-    const boardModule = await this.getBoardModule();
-    if (!boardModule) {
-      throw new Error('未找到开发板模块');
-    }
-    const filePath = `${this.currentProjectPath}/node_modules/${boardModule}/${fileName}`;
-    if (!window['fs'].existsSync(filePath)) {
-      return null;
-    }
-    return filePath;
+  // 获取开发板根目录下的特殊配置文件 (web: not available)
+  async getBoardFile(_fileName: string) {
+    return null;
   }
 
-
-  // 获取开发板特殊配置文件，如 STM32 需要的特殊配置
-  async getJsonConfig(fileName: string) {
-    if (!window['fs']) {
-      throw new Error('Board config is not available in web mode');
-    }
-    const boardModule = await this.getBoardModule();
-    if (!boardModule) {
-      throw new Error('未找到开发板模块');
-    }
-    const configPath = `${this.currentProjectPath}/node_modules/${boardModule}/${fileName}`;
-    if (!window['fs'].existsSync(configPath)) {
-      throw new Error('配置文件不存在: ' + configPath);
-    }
-    return JSON.parse(this.electronService.readFile(configPath));
+  // 获取开发板特殊配置文件 (web: not available)
+  async getJsonConfig(_fileName: string): Promise<any> {
+    return null;
   }
 
-  // 修改开发板配置文件board.json， 如 STM32需要，传入新的data
-  async setBoardJson(data: any) {
-    if (!window['fs']) {
-      throw new Error('Board config modification is not available in web mode');
-    }
-    const boardModule = await this.getBoardModule();
-    if (!boardModule) {
-      throw new Error('未找到开发板模块');
-    }
-    const boardJsonPath = `${this.currentProjectPath}/node_modules/${boardModule}/board.json`;
-    if (!window['fs'].existsSync(boardJsonPath)) {
-      throw new Error('开发板配置文件不存在: ' + boardJsonPath);
-    }
-
-    // 保存当前项目
-    this.save();
-    this.message.loading(this.translate.instant('PROJECT.SWITCHING_BOARD_CONFIG'), { nzDuration: 5000 });
-
-    const boardJson = JSON.parse(this.electronService.readFile(boardJsonPath));
-    Object.assign(boardJson, data);
-    window['fs'].writeFileSync(boardJsonPath, JSON.stringify(boardJson, null, 2));
-
-    // 重新加载项目
-    console.log('重新加载项目...');
-    await this.projectOpen(this.currentProjectPath);
-
-    // 通知开发板变更
-    this.boardChangeSubject.next();
-    this.uiService.updateFooterState({ state: 'done', text: this.translate.instant('PROJECT.BOARD_SWITCH_COMPLETE') });
-    this.message.success(this.translate.instant('PROJECT.BOARD_SWITCH_SUCCESS'), { nzDuration: 3000 });
+  // 修改开发板配置文件board.json (web: not available)
+  async setBoardJson(_data: any): Promise<void> {
+    console.warn('Board config modification is not available in web mode');
   }
 
   // 获取开发板package路径
@@ -583,60 +397,17 @@ export class ProjectService {
     return boardPackagePath;
   }
 
-  // 获取开发板 SDK 路径
+  // 获取开发板 SDK 路径 (web: managed by server)
   async getSdkPath() {
-    if (!window['path'] || !window['fs']) {
-      return "";
-    }
-    try {
-      const boardPackageJson = await this.getBoardPackageJson();
-      if (!boardPackageJson || !boardPackageJson.boardDependencies) {
-        throw new Error('未找到开发板 SDK 路径');
-      }
-
-      const sdkModule = Object.keys(boardPackageJson.boardDependencies).find(dep => dep.startsWith('@aily-project/sdk-'));
-      if (!sdkModule) {
-        throw new Error('未找到开发板 SDK 模块');
-      }
-
-      const sdkVersion = boardPackageJson.boardDependencies[sdkModule];
-      const sdkFileName = sdkModule.replace('@aily-project/sdk-', '') + '_' + sdkVersion;
-      const appDataPath = window['path'].getAppDataPath()
-      const sdkLibPath = this.electronService.pathJoin(appDataPath, 'sdk', `${sdkFileName}`);
-      if (!window['fs'].existsSync(sdkLibPath)) {
-        throw new Error('SDK 库路径不存在: ' + sdkLibPath);
-      }
-
-      // // Get all files in the SDK library path
-      // const sdkFiles = window['fs'].readDirSync(sdkLibPath);
-
-      // // Filter for .7z files
-      // const sdkZipFiles = sdkFiles.filter(file => file.name.endsWith('.7z'));
-
-      // // If there are no .7z files, throw an error
-      // if (sdkZipFiles.length === 0) {
-      //   throw new Error('未找到 SDK 压缩包文件');
-      // }
-
-      // // Replace '@' with '_' in the filename
-      // const sdkZipFileName = sdkZipFiles[0].name;
-      // const formattedSdkZipFileName = sdkZipFileName.replace(/@/g, '_').replace(/\.7z$/i, '');
-
-      // sdk path
-      // return `${await window["env"].get('AILY_SDK_PATH')}/${formattedSdkZipFileName}`;
-      return `${await window["env"].get('AILY_SDK_PATH')}/${sdkFileName}`;
-    } catch (error) {
-      console.error('获取 SDK 路径失败:', error);
-      return "";
-    }
+    return "";
   }
 
   // // 解析boards.txt并获取配置信息
   // async getBoardConfig(boardName: string, boardType: string) {
 
-  // 解析boards.txt并获取ESP32配置信息
+  // 解析boards.txt并获取ESP32配置信息 (web: returns null, managed by server)
   async getEsp32BoardConfig(boardName: string) {
-    if (!this.electronService.isElectron) {
+    if (true) {
       return null;
     }
     try {
@@ -678,9 +449,9 @@ export class ProjectService {
     }
   }
 
-  // 解析boards.txt并获取STM32配置信息
+  // 解析boards.txt并获取STM32配置信息 (web: returns null)
   async getStm32BoardConfig(boardName: string) {
-    if (!this.electronService.isElectron) {
+    if (true) {
       return null;
     }
     try {
@@ -1123,9 +894,9 @@ export class ProjectService {
     }
   }
 
-  // 解析boards.txt并获取nRF5配置信息
+  // 解析boards.txt并获取nRF5配置信息 (web: returns null)
   async getNrf5BoardConfig(boardName: string) {
-    if (!this.electronService.isElectron) {
+    if (true) {
       return null;
     }
     try {
@@ -1261,89 +1032,9 @@ export class ProjectService {
     }
   }
 
-  // 比较stm32引脚配置
-  async compareStm32PinConfig(pinConfig: any): Promise<boolean> {
-    if (!this.electronService.isElectron) {
-      return false;
-    }
-    // console.log('=============================================');
-    // console.log('Comparing STM32 pin config:', pinConfig, "||", this.currentStm32Config);
-    if (pinConfig.data == this.currentStm32Config.board) {
-      return true;
-    } else if (pinConfig.extra?.build.variant == this.currentStm32Config.variant) {
-      return true;
-    } else {
-      let newPinConfig = pinConfig;
-
-      // newPinConfig = this.parseGenericConfig(newPinConfig);
-      // console.log('=============================================');
-      // console.log('newPinConfig:', newPinConfig);
-
-      let variant = newPinConfig.extra?.build.variant || null;
-      let variant_h = newPinConfig.extra?.build.variant_h || 'variant_generic.h';
-
-      const setPinConfig = await this.getVariantConfig(variant, variant_h);
-      const currentBoardJson = await this.getBoardJson();
-
-      let isChanged = false;
-
-      if (typeof setPinConfig === 'object' && setPinConfig !== null) {
-        Object.keys(setPinConfig).forEach(key => {
-          if (Array.isArray(setPinConfig[key])) {
-            if (JSON.stringify(currentBoardJson[key]) !== JSON.stringify(setPinConfig[key])) {
-              currentBoardJson[key] = setPinConfig[key];
-              isChanged = true;
-            }
-          }
-        });
-      }
-
-      // 保存更新后的board.json
-      if (isChanged) {
-        await this.setBoardJson(currentBoardJson);
-        this.currentStm32Config.board = pinConfig.data;
-        this.currentStm32Config.variant = variant;
-        this.currentStm32Config.variant_h = variant_h;
-        // console.log('Updated STM32 pin config:', this.currentStm32Config);
-      }
-
-      // // // 获取到的config格式为“STM32F1xx/F100C(4-6)T”
-      // // // 我们需要转换为“F1XXC”
-      // // // 支持 STM32F1xx/F103C、STM32F4xx/F407V、STM32H7xx/H767Z、STM32C0xx/C030F 等
-      // // const match = newPinConfig.match(/STM32([A-Z]\d?)xx\/[A-Z]\d{3}([A-Z])/i);
-      // // if (match) {
-      // //   // match[1] 可能是 F1、F4、H7、C0 等，match[2] 是主型号字母
-      // //   newPinConfig = match[1].toUpperCase() + 'XX' + match[2].toUpperCase();
-      // // }
-      // // console.log('newPinConfig:', newPinConfig);
-      // // 读取特殊配置文件
-      // const newPinJson = await this.getJsonConfig(newPinConfig + '.pins.json');
-      // // console.log('newPinJson:', newPinJson);
-      // const currentBoardJson = await this.getBoardJson();
-      // // console.log('currentBoardJson:', currentBoardJson);
-      // let isChanged = false;
-      // // 遍历newPinJson中的每一项，更新currentBoardJson中的对应项
-      // if (typeof newPinJson === 'object' && newPinJson !== null) {
-      //   // 如果 newPinJson 结构为 {analog: [...], digital: [...]}，则直接整体替换 currentBoardJson 的同名属性
-      //   Object.keys(newPinJson).forEach(key => {
-      //     // console.log(`Comparing key: ${key}`);
-      //     if (Array.isArray(newPinJson[key])) {
-      //       if (JSON.stringify(currentBoardJson[key]) !== JSON.stringify(newPinJson[key])) {
-      //         currentBoardJson[key] = newPinJson[key];
-      //         isChanged = true;
-      //       }
-      //     }
-      //   });
-      // } else {
-      //   console.error('newPinJson 不是对象:', newPinJson);
-      // }
-      // // 保存更新后的board.json
-      // if (isChanged) {
-      //   await this.setBoardJson(currentBoardJson);
-      //   this.currentStm32pinConfig = pinConfig;
-      // }
-      return false;
-    }
+  // 比较stm32引脚配置 (web: not available, managed by server)
+  async compareStm32PinConfig(_pinConfig: any): Promise<boolean> {
+    return false;
   }
 
   // 根据传入的引脚信息解析引脚配置 如STM32F1xx/F100C(4-6)T
@@ -1671,5 +1362,79 @@ export class ProjectService {
       window['path'].getAilyBuilderBuildPath(),
       uniqueSketchName
     );
+  }
+
+  // ==================== Web mode project import/export ====================
+
+  /**
+   * Import a .abi project file in web mode using the File API.
+   * Triggers a file input dialog and parses the selected .abi file.
+   * @returns The parsed project JSON data, or null if cancelled/failed.
+   */
+  async webImportProject(): Promise<any | null> {
+    // Web-only method
+
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.abi';
+      input.style.display = 'none';
+
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) {
+          resolve(null);
+          return;
+        }
+
+        try {
+          const text = await file.text();
+          const projectData = JSON.parse(text);
+          resolve(projectData);
+        } catch (err) {
+          console.error('[ProjectService] Failed to import .abi file:', err);
+          this.message.error(this.translate.instant('PROJECT.IMPORT_FAILED') || 'Failed to import project file');
+          resolve(null);
+        } finally {
+          input.remove();
+        }
+      };
+
+      input.oncancel = () => {
+        input.remove();
+        resolve(null);
+      };
+
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  /**
+   * Export a project as a .abi file in web mode using the File API.
+   * Creates a downloadable blob and triggers a browser download.
+   * @param projectData The project data to export (JSON-serializable object).
+   * @param fileName Optional file name (defaults to project name + .abi).
+   */
+  webExportProject(projectData: any, fileName?: string) {
+    // Web-only method
+
+    const name = fileName || `${this.currentPackageData?.name || 'project'}.abi`;
+    const jsonStr = JSON.stringify(projectData, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+
+    // Cleanup
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      anchor.remove();
+    }, 100);
   }
 }

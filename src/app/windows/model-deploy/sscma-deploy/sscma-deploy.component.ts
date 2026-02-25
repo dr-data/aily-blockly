@@ -6,7 +6,6 @@ import { NzStepsModule } from 'ng-zorro-antd/steps';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { SubWindowComponent } from '../../../components/sub-window/sub-window.component';
 import { ModelDetail } from '../../../tools/model-store/model-store.service';
-import { ElectronService } from '../../../services/electron.service';
 import { PortItem, SerialService } from '../../../services/serial.service';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { FirmwareService, FirmwareType, XiaoType, FirmwareInfo, FlashFile } from '../../../services/firmware.service';
@@ -102,7 +101,6 @@ export class SscmaDeployComponent implements OnInit {
   constructor(
     private sanitizer: DomSanitizer,
     private serialService: SerialService,
-    private electronService: ElectronService,
     private cd: ChangeDetectorRef,
     private firmwareService: FirmwareService,
     // private espLoaderService: EspLoaderService,
@@ -322,7 +320,7 @@ export class SscmaDeployComponent implements OnInit {
   }
 
   openUrl(url: string): void {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 
   // ==================== 串口选择 ====================

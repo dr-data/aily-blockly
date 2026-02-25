@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { NpmService } from '../../../services/npm.service';
 import { ConfigService } from '../../../services/config.service';
@@ -9,7 +10,8 @@ import { CrossPlatformCmdService } from '../../../services/cross-platform-cmd.se
 import { ProjectService } from '../../../services/project.service';
 import { ActionState } from '../../../services/ui.service';
 import { PlatformService } from "../../../services/platform.service";
-import { ElectronService } from '../../../services/electron.service';
+import { WsCompileService } from '../../../services/ws-compile.service';
+import { CloudProjectService } from '../../../services/cloud-project.service';
 
 @Injectable({
   providedIn: 'root'
@@ -26,8 +28,15 @@ export class BuilderService {
     private npmService: NpmService,
     private configService: ConfigService,
     private platformService: PlatformService,
-    private electronService: ElectronService,
+    private httpClient: HttpClient,
+    private wsCompileService: WsCompileService,
+    private cloudProjectService: CloudProjectService,
   ) { }
+
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
 
   private buildInProgress = false;
   private streamId: string | null = null;
@@ -68,9 +77,11 @@ export class BuilderService {
   }
 
   async build(): Promise<ActionState> {
-    if (!this.electronService.isElectron) {
-      return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
+    if (this.isCloudMode) {
+      return this.cloudBuild();
     }
+    // Local build not available in web mode
+    return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
     return new Promise<ActionState>(async (resolve, reject) => {
       try {
         if (this.buildInProgress) {
@@ -659,5 +670,77 @@ export class BuilderService {
   cancel() {
     this.cancelled = true;
     this.cmdService.kill(this.streamId || '');
+  }
+
+  /**
+   * Cloud-based build for web SaaS mode.
+   * Submits the project to the backend compile API and
+   * subscribes to WebSocket progress updates.
+   */
+  private async cloudBuild(): Promise<ActionState> {
+    const projectId = this.cloudProjectService.currentProject?.id;
+    if (!projectId) {
+      return Promise.reject({ state: 'error', text: '未找到当前项目' });
+    }
+
+    this.noticeService.update({
+      title: '编译准备中',
+      text: '正在提交到云端编译...',
+      state: 'doing',
+      progress: 0,
+      setTimeout: 0
+    });
+
+    return new Promise<ActionState>((resolve, reject) => {
+      this.httpClient.post<{ jobId: string }>('/api/compile', {
+        projectId,
+        boardName: this.cloudProjectService.currentProject?.boardName
+      }).subscribe({
+        next: (response) => {
+          const jobId = response.jobId;
+          console.log('Cloud compile job submitted:', jobId);
+
+          this.wsCompileService.subscribe(jobId);
+
+          this.wsCompileService.onOutput(jobId).subscribe((output) => {
+            if (output.type === 'stdout') {
+              this.logService.update({ detail: output.data, state: 'doing' });
+            }
+          });
+
+          this.wsCompileService.onComplete(jobId).subscribe((result) => {
+            if (result.success) {
+              this.noticeService.update({
+                title: '编译完成',
+                text: `编译完成 (耗时: ${(result.duration / 1000).toFixed(2)}s)`,
+                state: 'done',
+                setTimeout: 600000
+              });
+              this.passed = true;
+              resolve({ state: 'done', text: '编译完成' });
+            } else {
+              this.noticeService.update({
+                title: '编译失败',
+                text: result.error || '编译失败',
+                state: 'error',
+                setTimeout: 600000
+              });
+              this.passed = false;
+              reject({ state: 'error', text: result.error || '编译失败' });
+            }
+          });
+        },
+        error: (error) => {
+          console.error('Cloud compile submission failed:', error);
+          this.noticeService.update({
+            title: '编译失败',
+            text: '提交编译任务失败',
+            state: 'error',
+            setTimeout: 5000
+          });
+          reject({ state: 'error', text: '提交编译任务失败' });
+        }
+      });
+    });
   }
 }

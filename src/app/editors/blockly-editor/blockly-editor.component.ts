@@ -4,11 +4,8 @@ import { NotificationComponent } from '../../components/notification/notificatio
 import { UiService } from '../../services/ui.service';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ActivatedRoute } from '@angular/router';
-import { ElectronService } from '../../services/electron.service';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { ConfigService } from '../../services/config.service';
-import { NpmService } from '../../services/npm.service';
-import { CmdService } from '../../services/cmd.service';
 import { BlocklyService } from './services/blockly.service';
 import { BlocklyComponent } from './components/blockly/blockly.component';
 import { _ProjectService } from './services/project.service';
@@ -21,6 +18,7 @@ import { HistoryService } from './services/history.service';
 import { OnboardingService } from '../../services/onboarding.service';
 import { BLOCKLY_ONBOARDING_CONFIG } from '../../configs/onboarding.config';
 import { NoticeService } from '../../services/notice.service';
+import { CloudProjectService } from '../../services/cloud-project.service';
 
 @Component({
   selector: 'app-blockly-editor',
@@ -48,42 +46,48 @@ export class BlocklyEditorComponent {
     return this.configService.data.devmode;
   }
 
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
+
+  /** Cloud project ID extracted from route params (web mode only). */
+  private cloudProjectId: string | null = null;
+
   constructor(
     private cd: ChangeDetectorRef,
     private uiService: UiService,
     private activatedRoute: ActivatedRoute,
     private blocklyService: BlocklyService,
-    private electronService: ElectronService,
     private message: NzMessageService,
     private configService: ConfigService,
-    private npmService: NpmService,
-    private cmdService: CmdService,
     private projectService: ProjectService,
     private _projectService: _ProjectService,
     private _builderService: _BuilderService,
     private _uploadService: _UploaderService,
     private onboardingService: OnboardingService,
     private translate: TranslateService,
-    private noticeService: NoticeService
+    private noticeService: NoticeService,
+    private cloudProjectService: CloudProjectService
   ) { }
 
   ngOnInit(): void {
-    this.activatedRoute.queryParams.subscribe(params => {
-      if (params['path']) {
-        console.log('project path', params['path']);
-        try {
-          this._projectService.currentProjectPath = params['path']
-          this.projectService.currentProjectPath = params['path'];
-          // this._projectService.initHistory(); // 初始化历史服务
-          this.loadProject(params['path']);
-        } catch (error) {
-          console.error('加载项目失败', error);
-          this.message.error('加载项目失败，请检查项目文件是否完整');
+    if (this.isCloudMode) {
+      // Web SaaS mode: get projectId from parent route /project/:projectId/blockly
+      this.activatedRoute.parent?.params.subscribe(params => {
+        const projectId = params['projectId'];
+        if (projectId) {
+          this.cloudProjectId = projectId;
+          console.log('Cloud project ID', projectId);
+          this.loadCloudProject(projectId).catch(error => {
+            console.error('加载云端项目失败', error);
+            this.message.error('加载项目失败，请检查网络连接');
+          });
+        } else {
+          this.message.error('没有找到项目ID');
         }
-      } else {
-        this.message.error('没有找到项目路径');
-      }
-    });
+      });
+    }
 
     this._projectService.init();
     this._builderService.init();
@@ -100,97 +104,75 @@ export class BlocklyEditorComponent {
     this._builderService.destroy();
     this._uploadService.cancel();
     this._uploadService.destroy();
-    this.electronService.setTitle('aily blockly');
+    document.title = 'aily blockly';
     this.blocklyService.reset();
+    if (this.isCloudMode) {
+      this.cloudProjectService.closeProject();
+    }
   }
 
-  async loadProject(projectPath) {
-    // 加载项目package.json
-    const packageJson = JSON.parse(this.electronService.readFile(`${projectPath}/package.json`));
-    // 加载项目开发框架
-    this.devmode = packageJson.devmode || 'arduino'; // 可选项: 'arduino', 'micropython'
+  // loadProject is not used in web mode; project loading happens via loadCloudProject
 
-    this.electronService.setTitle(`aily blockly - ${packageJson.nickname}`);
-    // 添加到最近打开的项目
-    this.projectService.addRecentlyProject({ name: packageJson.name, path: projectPath, nickname: packageJson.nickname || packageJson.name });
-    // 设置当前项目路径和package.json数据
+  /**
+   * Load a project from the cloud backend (web SaaS mode).
+   * Fetches project metadata and the Blockly workspace JSON (project.abi)
+   * via CloudProjectService HTTP calls.
+   */
+  async loadCloudProject(projectId: string) {
+    // 1. Load project metadata
+    const project = await this.cloudProjectService.openProject(projectId);
+    const packageJson: any = {
+      name: project.name,
+      nickname: project.nickname || project.name,
+      devmode: project.devMode || 'arduino',
+      board: project.boardName,
+    };
+
+    this.devmode = packageJson.devmode;
+    document.title = `aily blockly - ${packageJson.nickname}`;
+
     this._projectService.currentPackageData = packageJson;
+    this._projectService.cloudProjectId = projectId;
     this.projectService.currentPackageData = packageJson;
     window['packageJson'] = packageJson;
-    // 暴露 ProjectService 到全局，供 generator.js 使用
     window['projectService'] = this.projectService;
 
-    if (!(await this.npmService.installedOk())) {
-      // 终端进入项目目录，安装项目依赖
-      // this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.INSTALLING_DEPS') });
-      setTimeout(() => {
-        this.noticeService.update({
-          title: this.translate.instant('NPM.INSTALLING_TITLE'),
-          text: this.translate.instant('BLOCKLY_EDITOR.INSTALLING_DEPS'),
-          state: 'doing',
-          showProgress: false,
-        });
-      }, 0);
-      await this.cmdService.runAsync(`npm install`, projectPath);
-      if (!(await this.npmService.installedOk())) {
-        setTimeout(() => {
-          this.noticeService.update({ 
-            title: this.translate.instant('NPM.INSTALL_FAILED_TITLE'), 
-            text: this.translate.instant('NPM.BOARD_DEPS_INSTALL_FAILED'), 
-            state: 'error'
-          });
-        }, 1000);
-        return;
-      }
-      setTimeout(() => {
-        this.noticeService.update({
-          title: this.translate.instant('NPM.INSTALL_COMPLETE_TITLE'), 
-          text: this.translate.instant('NPM.DEPS_INSTALL_COMPLETE'), 
-          state: 'done',
-          showProgress: false,
-          setTimeout: 3000
-        });
-      }, 100);
-    }
-    // 3. 加载开发板module中的board.json
+    // 2. Load board config from cloud if available
     this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BOARD_CONFIG') });
-    const boardJson = await this.projectService.getBoardJson();
-
-    this.projectService.currentBoardConfig = boardJson;
-    this.blocklyService.boardConfig = boardJson;
-    window['boardConfig'] = boardJson;
-    // 4. 加载blockly library
-    this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BLOCKLY_LIB') });
-    // 获取项目目录下的所有blockly库
-    let libraryModuleList = (await this.npmService.getAllInstalledLibraries()).map(item => item.name);
-
-    await new Promise(resolve => setTimeout(resolve, 120));
-
-    for (let index = 0; index < libraryModuleList.length; index++) {
-      const libPackageName = libraryModuleList[index];
-      this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_LIB', { name: libPackageName }) });
-      await this.blocklyService.loadLibrary(libPackageName, projectPath);
+    try {
+      const boardJsonStr = await this.cloudProjectService.readFile(projectId, 'board.json').toPromise();
+      if (boardJsonStr) {
+        const boardJson = JSON.parse(boardJsonStr);
+        this.projectService.currentBoardConfig = boardJson;
+        this.blocklyService.boardConfig = boardJson;
+        window['boardConfig'] = boardJson;
+      }
+    } catch (e) {
+      console.warn('Cloud board.json not found, using defaults', e);
     }
-    // 5. 加载project.abi数据
-    this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BLOCKLY_PROGRAM') });
-    let jsonData = JSON.parse(this.electronService.readFile(`${projectPath}/project.abi`));
-    this.blocklyService.loadAbiJson(jsonData);
 
-    // 6. 加载项目目录中project.abi（这是blockly格式的json文本必须要先安装库才能加载这个json，因为其中可能会用到一些库）
+    // 3. Load blockly libraries from cloud project metadata
+    this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BLOCKLY_LIB') });
+    // In cloud mode, libraries are managed server-side; skip npm-based loading
+
+    // 4. Load project.abi (Blockly workspace JSON)
+    this.uiService.updateFooterState({ state: 'doing', text: this.translate.instant('BLOCKLY_EDITOR.LOADING_BLOCKLY_PROGRAM') });
+    try {
+      const abiStr = await this.cloudProjectService.readFile(projectId, 'project.abi').toPromise();
+      if (abiStr) {
+        const jsonData = JSON.parse(abiStr);
+        this.blocklyService.loadAbiJson(jsonData);
+      }
+    } catch (e) {
+      console.warn('Cloud project.abi not found, starting with empty workspace', e);
+    }
+
+    // 5. Done
     this.uiService.updateFooterState({ state: 'done', text: this.translate.instant('BLOCKLY_EDITOR.PROJECT_LOAD_SUCCESS') });
     this.projectService.stateSubject.next('loaded');
 
-    // 检查是否需要显示新手引导
+    // Check onboarding
     this.checkBlocklyOnboarding();
-
-    // 7. 后台安装开发板依赖
-    this.npmService.installBoardDeps()
-      .then(() => {
-        console.log('install board dependencies success');
-      })
-      .catch(err => {
-        console.error('install board dependencies error', err);
-      });
   }
 
   openProjectManager() {

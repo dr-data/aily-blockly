@@ -21,7 +21,6 @@ import { SerialService, PortItem } from '../../../services/serial.service';
 import { MenuComponent } from '../../../components/menu/menu.component';
 import { SubWindowComponent } from '../../../components/sub-window/sub-window.component';
 import { NzTabsModule } from 'ng-zorro-antd/tabs';
-import { ElectronService } from '../../../services/electron.service';
 import { TranslateModule } from '@ngx-translate/core';
 
 interface TriggerRule {
@@ -316,7 +315,6 @@ export class SscmaConfigComponent implements OnInit, OnDestroy, OnChanges {
     private message: NzMessageService,
     private cdr: ChangeDetectorRef,
     private router: Router,
-    private electronService: ElectronService
   ) { }
 
   // ===================
@@ -1608,6 +1606,6 @@ export class SscmaConfigComponent implements OnInit, OnDestroy, OnChanges {
 
 
   openDocumentation() {
-    this.electronService.openUrl('https://github.com/Seeed-Studio/SSCMA-Micro/blob/main/docs/protocol/at-protocol-en_US.md');
+    window.open('https://github.com/Seeed-Studio/SSCMA-Micro/blob/main/docs/protocol/at-protocol-en_US.md', '_blank');
   }
 }

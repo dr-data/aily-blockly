@@ -35,6 +35,15 @@ export class ConfigApiService {
           { name: 'nRF52840', fqbn: 'sandeepmistry:nRF5:Generic_nRF52840' },
         ],
       },
+      {
+        name: 'micro:bit',
+        fqbn: 'microbit:nrf51822',
+        platform: 'microbit',
+        variants: [
+          { name: 'micro:bit v1', fqbn: 'microbit:nrf51822' },
+          { name: 'micro:bit v2', fqbn: 'microbit:nrf52833' },
+        ],
+      },
     ];
   }
 

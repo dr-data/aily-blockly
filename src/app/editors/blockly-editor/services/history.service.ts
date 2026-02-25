@@ -1,6 +1,5 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
-import { ElectronService } from '../../../services/electron.service';
 
 export interface HistoryItem {
   id: string;
@@ -32,8 +31,6 @@ export class HistoryService {
   // Observable for UI to subscribe to history changes
   historySubject = new BehaviorSubject<HistoryItem[]>([]);
 
-  private electronService = inject(ElectronService);
-
   constructor() {}
 
   /**
@@ -41,18 +38,9 @@ export class HistoryService {
    * @param projectPath 项目路径
    * @param blocklyService BlocklyService实例（用于获取工作区内容）
    */
-  init(projectPath: string, blocklyService: any) {
-    if (!this.electronService.isElectron) { return; }
-    this.projectPath = projectPath;
-    this.blocklyService = blocklyService;
-    // Use window['path'] for path operations as per existing code style
-    this.historyPath = window['path'].join(projectPath, '.history');
-    this.indexPath = window['path'].join(this.historyPath, 'index.json');
-
-    this.ensureHistoryDir();
-    this.loadIndex();
-    this.autoSaveEnabled = true;
-    this.setupWorkspaceListener();
+  init(_projectPath: string, _blocklyService: any) {
+    // History is managed locally via filesystem and is not available in web mode.
+    // Future: implement cloud-based history via API.
   }
 
   destroy() {
@@ -66,44 +54,19 @@ export class HistoryService {
   }
 
   private ensureHistoryDir() {
-    if (!this.electronService.isElectron) { return; }
-    if (!window['fs'].existsSync(this.historyPath)) {
-      window['fs'].mkdirSync(this.historyPath);
-      // Optional: Hide directory on Windows
-      if (window['platform'].type === 'win32') {
-        try {
-           // Using child_process to hide folder is a bit heavy, maybe skip for now
-        } catch (e) {}
-      }
-    }
+    // no-op in web mode
   }
 
   private loadIndex() {
-    if (!this.electronService.isElectron) { return; }
-    if (window['fs'].existsSync(this.indexPath)) {
-      try {
-        const data = window['fs'].readFileSync(this.indexPath, 'utf-8');
-        this.index = JSON.parse(data);
-        // Sort by timestamp desc just in case
-        this.index.versions.sort((a, b) => b.timestamp - a.timestamp);
-      } catch (e) {
-        console.error('Failed to load history index', e);
-        this.index = { versions: [] };
-      }
-    } else {
-      this.index = { versions: [] };
-    }
-    this.historySubject.next(this.index.versions);
+    // no-op in web mode
   }
 
   private saveIndex() {
-    if (!this.electronService.isElectron) { return; }
-    window['fs'].writeFileSync(this.indexPath, JSON.stringify(this.index, null, 2));
-    this.historySubject.next(this.index.versions);
+    // no-op in web mode
   }
 
   createVersion(type: 'manual' | 'auto', content: any, note?: string) {
-    if (!this.electronService.isElectron) { return; }
+    return; // no-op in web mode
     if (!this.projectPath) return;
 
     const contentStr = JSON.stringify(content, null, 2);
@@ -170,13 +133,8 @@ export class HistoryService {
     }
   }
 
-  getVersionContent(id: string): any {
-    if (!this.electronService.isElectron) { return null; }
-    const filePath = window['path'].join(this.historyPath, `${id}.json`);
-    if (window['fs'].existsSync(filePath)) {
-      return JSON.parse(window['fs'].readFileSync(filePath, 'utf-8'));
-    }
-    return null;
+  getVersionContent(_id: string): any {
+    return null; // not available in web mode
   }
 
   // 工作区变化时触发自动保存（带防抖，3秒后保存）

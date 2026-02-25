@@ -9,7 +9,6 @@
  */
 
 import { Injectable } from '@angular/core';
-import { ElectronService } from '../../../services/electron.service';
 import { ProjectService } from '../../../services/project.service';
 
 // =============================================================================
@@ -73,7 +72,6 @@ export class BlockDefinitionService {
   private readonly CACHE_TTL = 5 * 60 * 1000;  // 5 分钟
   
   constructor(
-    private electronService: ElectronService,
     private projectService: ProjectService
   ) {}
   
@@ -186,51 +184,28 @@ export class BlockDefinitionService {
    */
   private async loadBlockDefinitions(projectPath: string): Promise<void> {
     const blocks = new Map<string, BlockMeta>();
-    
+
+    // In web mode, local file system access is not available.
+    // Block definitions are loaded via cloud/server APIs or from Blockly's global registry.
+    // Use Blockly's internal block definitions as fallback.
     try {
-      const libsPath = this.electronService.pathJoin(projectPath, 'node_modules', '@aily-project');
-      
-      if (!this.electronService.exists(libsPath)) {
-        console.warn('[BlockDefinitionService] 库目录不存在:', libsPath);
-        this.cache = { projectPath, blocks, loadedAt: Date.now() };
-        return;
-      }
-      
-      // 读取所有 lib-* 目录
-      const entries = this.electronService.readDir(libsPath);
-      const libDirs = entries.filter((name: string) => name.startsWith('lib-'));
-      
-      console.log(`[BlockDefinitionService] 发现 ${libDirs.length} 个库`);
-      
-      for (const libDir of libDirs) {
-        const libPath = this.electronService.pathJoin(libsPath, libDir);
-        const blockJsonPath = this.electronService.pathJoin(libPath, 'block.json');
-        
-        if (this.electronService.exists(blockJsonPath)) {
-          try {
-            const content = this.electronService.readFile(blockJsonPath);
-            const blockDefs = JSON.parse(content);
-            
-            if (Array.isArray(blockDefs)) {
-              for (const blockDef of blockDefs) {
-                const meta = this.parseBlockDefinition(blockDef, libDir);
-                if (meta) {
-                  blocks.set(meta.type, meta);
-                }
-              }
+      const Blockly = (window as any).Blockly;
+      if (Blockly && Blockly.Blocks) {
+        for (const blockType of Object.keys(Blockly.Blocks)) {
+          const blockDef = Blockly.Blocks[blockType];
+          if (blockDef && blockDef.jsonDefinition) {
+            const meta = this.parseBlockDefinition(blockDef.jsonDefinition, 'runtime');
+            if (meta) {
+              blocks.set(meta.type, meta);
             }
-          } catch (e) {
-            console.warn(`[BlockDefinitionService] 解析 ${libDir}/block.json 失败:`, e);
           }
         }
       }
-      
-      console.log(`[BlockDefinitionService] 已加载 ${blocks.size} 个块定义`);
-      
+      console.log(`[BlockDefinitionService] 已从Blockly运行时加载 ${blocks.size} 个块定义`);
     } catch (error) {
       console.error('[BlockDefinitionService] 加载块定义失败:', error);
     }
-    
+
     this.cache = { projectPath, blocks, loadedAt: Date.now() };
   }
   

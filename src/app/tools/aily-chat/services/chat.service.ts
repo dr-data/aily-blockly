@@ -454,7 +454,8 @@ export class ChatService {
       
       try {
         if (window['fs']) {
-          const logPath = this.projectService.projectRootPath + this.platformService.getPlatformSeparator() + 'stream_mock.txt';
+          const separator = this.platformService?.getPlatformSeparator() || '/';
+          const logPath = this.projectService.projectRootPath + separator + 'stream_mock.txt';
           const mockfile = window['fs'].readFileSync(logPath, 'utf-8');
           mockText = mockfile;
         }

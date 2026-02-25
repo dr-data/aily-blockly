@@ -3,7 +3,6 @@ import { TranslateService } from '@ngx-translate/core';
 import { HttpClient } from '@angular/common/http';
 import { lastValueFrom } from 'rxjs';
 import { ConfigService } from './config.service';
-import { ElectronService } from './electron.service';
 
 export interface Locale {
   name: string;
@@ -23,8 +22,7 @@ export class TranslationService {
   constructor(
     private translate: TranslateService,
     private http: HttpClient,
-    private configService: ConfigService,
-    private electronService: ElectronService
+    private configService: ConfigService
   ) {
   }
 
@@ -39,13 +37,6 @@ export class TranslationService {
     // 加载并设置当前选择的语言
     const currentLang = this.normalizeLanguageCode(this.getSelectedLanguage());
     await this.setLanguage(currentLang);
-
-    if (!this.electronService.isElectron) return;
-    window['ipcRenderer'].on('setting-changed', (event, data) => {
-      if (data.action == 'language-changed') {
-        this.setLanguage(data.data);
-      }
-    });
   }
 
   async getLanguageList() {

@@ -17,7 +17,6 @@ import { UnsaveDialogComponent } from '../unsave-dialog/unsave-dialog.component'
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { UpdateService } from '../../../services/update.service';
 import { Router } from '@angular/router';
-import { ElectronService } from '../../../services/electron.service';
 import { ConfigService } from '../../../services/config.service';
 import { AuthService } from '../../../services/auth.service';
 import { BoardSelectorDialogComponent } from '../board-selector-dialog/board-selector-dialog.component';
@@ -49,7 +48,7 @@ export class HeaderComponent implements OnDestroy {
   }
 
   get isWindowFullScreen() {
-    return this.electronService.isWindowFullScreen();
+    return !!document.fullscreenElement;
   }
 
   isMacFullScreen = false;
@@ -104,7 +103,6 @@ export class HeaderComponent implements OnDestroy {
     private modal: NzModalService,
     private updateService: UpdateService,
     private router: Router,
-    public electronService: ElectronService,
     private configService: ConfigService,
     private authService: AuthService,
     private translate: TranslateService,
@@ -113,34 +111,7 @@ export class HeaderComponent implements OnDestroy {
   ) { }
 
   async ngAfterViewInit() {
-    if (this.electronService.isElectron) {
-      // 监听窗口全屏状态变化
-      this.unsubscribeFullScreenChanged = this.electronService.onWindowFullScreenChanged((isFullScreen: boolean) => {
-        this.isMacFullScreen = isFullScreen;
-        // 使用 setTimeout 将变更检测推迟到下一个变更检测周期，避免 ExpressionChangedAfterItHasBeenCheckedError
-        setTimeout(() => {
-          this.cd.detectChanges();
-        }, 0);
-      });
-
-      // 监听窗口最大化状态变化（用于更新图标）
-      this.unsubscribeMaximizeChanged = this.electronService.onWindowMaximizeChanged((isMaximized: boolean) => {
-        // 使用 setTimeout 将变更检测推迟到下一个变更检测周期，避免 ExpressionChangedAfterItHasBeenCheckedError
-        setTimeout(() => {
-          this.cd.detectChanges();
-        }, 0);
-      });
-
-      // Mac 平台下监听系统关闭按钮的关闭请求
-      if (this.isMac && window['iWindow'] && window['iWindow'].onCloseRequest) {
-        this.unsubscribeCloseRequest = window['iWindow'].onCloseRequest(async () => {
-          const canClose = await this.checkUnsavedChanges('close');
-          if (canClose) {
-            window['iWindow'].confirmClose();
-          }
-        });
-      }
-    }
+    // Window event listeners (fullscreen, maximize, close) not available in web mode
 
     this.projectService.stateSubject.subscribe((state) => {
       if (state == 'loaded' || state == 'saved') {
@@ -338,22 +309,13 @@ export class HeaderComponent implements OnDestroy {
   }
 
   async selectFolder() {
-    if (!this.electronService.isElectron) return null;
-    const folderPath = await window['ipcRenderer'].invoke('select-folder', {
-      path: this.projectData.path,
-    });
-    // console.log('选中的文件夹路径：', folderPath);
-    return folderPath;
+    // Folder selection is not available in web mode
+    return null;
   }
 
   async selectSaveAsFolder() {
-    if (!this.electronService.isElectron) return null;
-    const folderPath = await window['ipcRenderer'].invoke('select-folder-saveAs', {
-      path: this.projectData.path,
-      suggestedName: this.projectData.name + '_new',
-    });
-    // console.log('选中的文件夹路径：', folderPath);
-    return folderPath;
+    // Save-as folder selection is not available in web mode
+    return null;
   }
 
   async openProject() {
@@ -448,14 +410,14 @@ export class HeaderComponent implements OnDestroy {
         this.updateService.checkForUpdates();
         break;
       case 'browser-open':
-        this.electronService.openUrl(item.data.url);
+        window.open(item.data.url, '_blank');
         break;
       case 'app-exit':
         this.close();
         break;
       case 'example-open':
         if (this.isLoaded()) { // 只在已加载项目时检查
-          this.electronService.openNewInStance('/main/playground')
+          window.open('/main/playground', '_blank');
         } else {
           this.router.navigate(['/main/playground']);
         }
@@ -488,19 +450,15 @@ export class HeaderComponent implements OnDestroy {
   }
 
   ngOnDestroy() {
-    if (this.electronService.isElectron) {
-      // 取消窗口全屏状态变化监听
-      if (this.unsubscribeFullScreenChanged) {
-        this.unsubscribeFullScreenChanged();
-      }
-      // 取消窗口最大化状态变化监听
-      if (this.unsubscribeMaximizeChanged) {
-        this.unsubscribeMaximizeChanged();
-      }
-      // 取消 Mac 平台关闭请求监听
-      if (this.unsubscribeCloseRequest) {
-        this.unsubscribeCloseRequest();
-      }
+    // Cleanup listeners if any were registered
+    if (this.unsubscribeFullScreenChanged) {
+      this.unsubscribeFullScreenChanged();
+    }
+    if (this.unsubscribeMaximizeChanged) {
+      this.unsubscribeMaximizeChanged();
+    }
+    if (this.unsubscribeCloseRequest) {
+      this.unsubscribeCloseRequest();
     }
   }
 
@@ -635,21 +593,16 @@ export class HeaderComponent implements OnDestroy {
   }
 
   private setZoomLevel(level: number) {
-    if (this.electronService.isElectron) {
-      // 使用preload中暴露的webFrame API设置缩放级别
-      window['webFrame'].setZoomLevel(level);
+    // In web mode, use CSS transform for zoom
+    const zoomFactor = Math.pow(1.2, level);
+    document.body.style.transform = `scale(${zoomFactor})`;
+    document.body.style.transformOrigin = 'top left';
+    if (zoomFactor !== 1) {
+      document.body.style.width = `${100 / zoomFactor}%`;
+      document.body.style.height = `${100 / zoomFactor}%`;
     } else {
-      // 在浏览器中使用CSS transform作为备选方案
-      const zoomFactor = Math.pow(1.2, level);
-      document.body.style.transform = `scale(${zoomFactor})`;
-      document.body.style.transformOrigin = 'top left';
-      if (zoomFactor !== 1) {
-        document.body.style.width = `${100 / zoomFactor}%`;
-        document.body.style.height = `${100 / zoomFactor}%`;
-      } else {
-        document.body.style.width = '';
-        document.body.style.height = '';
-      }
+      document.body.style.width = '';
+      document.body.style.height = '';
     }
   }
 

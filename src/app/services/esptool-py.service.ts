@@ -1,7 +1,8 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { CmdService, CmdOutput } from './cmd.service';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subscription } from 'rxjs';
 import { ESP32ProgressParser, isRealError, isSerialError, processOutputBuffer } from '../utils/esp-flash.utils';
+import { WebFlasherService, FlashProgress } from './web-flasher.service';
 
 /**
  * Python esptool 包信息
@@ -38,6 +39,9 @@ export interface FlashWithScriptOptions {
 /**
  * Python esptool 服务
  * 用于检测、安装和使用 Python esptool 进行 ESP32 烧录
+ *
+ * In Electron mode: uses the native Python esptool binary via CmdService.
+ * In Web mode: delegates to WebFlasherService for browser-based flashing.
  */
 @Injectable({
   providedIn: 'root'
@@ -46,28 +50,32 @@ export class EsptoolPyService {
   private esptoolPackage: EsptoolPackageInfo | null = null;
   private tempDir: string = '';
 
+  private webFlasher = inject(WebFlasherService);
+
+  private get isWebMode(): boolean {
+    return true;
+  }
+
   constructor(
     private cmdService: CmdService
   ) {
-    this.initTempDir();
   }
 
   /**
-   * 初始化临时目录
+   * 初始化临时目录 (Electron mode only)
    */
   private initTempDir(): void {
+    if (this.isWebMode) return;
+
     // 使用用户级别的缓存目录: AppData/Local/aily-builder/model
-    const appDataPath = window['electron'] && window['electron'].app 
+    const appDataPath = window['electron'] && window['electron'].app
       ? window['electron'].app.getPath('userData').replace('aily-project', 'aily-builder')
       : window['path'].getAppDataPath().replace('aily-project', 'aily-builder');
-    
+
     this.tempDir = window['path'].join(appDataPath, 'model');
-    
-    // console.log('[EsptoolPy] 模型缓存目录:', this.tempDir);
-    
+
     if (!window['fs'].existsSync(this.tempDir)) {
       window['fs'].mkdirSync(this.tempDir, { recursive: true });
-      // console.log('[EsptoolPy] 创建模型缓存目录');
     }
   }
 
@@ -78,6 +86,22 @@ export class EsptoolPyService {
    * @returns Promise<EsptoolPackageInfo | null>
    */
   async detectEsptool(clearCache: boolean = false): Promise<EsptoolPackageInfo | null> {
+    // In web mode, return a virtual package info indicating web flash mode
+    if (this.isWebMode) {
+      const webInfo: EsptoolPackageInfo = {
+        name: 'web-flasher',
+        version: '1.0.0',
+        installed: true,
+        esptoolPath: 'web-serial',
+      };
+      this.esptoolPackage = webInfo;
+      return webInfo;
+    }
+
+    if (!window['path'] || !window['fs']) {
+      console.warn('[EsptoolPy] Not available in web mode');
+      return null;
+    }
     try {
       const appDataPath = window['path'].getAppDataPath();
       const nodeModulesPath = window['path'].join(appDataPath, 'node_modules');
@@ -255,6 +279,11 @@ export class EsptoolPyService {
    * @returns Promise<boolean>
    */
   async installEsptool(): Promise<boolean> {
+    // In web mode, esptool-js is bundled; no installation needed
+    if (this.isWebMode) {
+      return true;
+    }
+
     try {
       // console.log('[EsptoolPy] 开始安装 esptool...');
       
@@ -334,13 +363,20 @@ export class EsptoolPyService {
       beforeFlash?: 'default_reset' | 'no_reset';
       afterFlash?: 'hard_reset' | 'no_reset';
       progressCallback?: (progress: number, status: string) => void;
+      binaryUrl?: string;    // URL to download firmware in web mode
+      boardName?: string;    // Board name for web mode detection
     }
   ): { promise: Promise<{ success: boolean }>, streamIdPromise: Promise<string> } {
+    // In web mode, delegate to WebFlasherService
+    if (this.isWebMode) {
+      return this.flashSingleFileWeb(file, options);
+    }
+
     let streamIdResolver: (value: string) => void;
     const streamIdPromise = new Promise<string>((resolve) => {
       streamIdResolver = resolve;
     });
-    
+
     const promise = new Promise<{ success: boolean }>(async (resolve, reject) => {
       let tempFilePath = '';
       let uploadCompleted = false;
@@ -536,11 +572,80 @@ export class EsptoolPyService {
    * @param streamId 流ID
    */
   cancelFlash(streamId: string): void {
+    if (this.isWebMode) {
+      this.webFlasher.cancel();
+      return;
+    }
+
     try {
       this.cmdService.kill(streamId);
-      // console.log('[EsptoolPy] 已请求取消烧录');
     } catch (error) {
       console.error('[EsptoolPy] 取消烧录失败:', error);
     }
+  }
+
+  // ──── Web Mode Helpers ────
+
+  /**
+   * Flash a single file using WebFlasherService in web mode.
+   * Converts the FlashFileItem binary string to a Blob URL for the web flasher.
+   */
+  private flashSingleFileWeb(
+    file: FlashFileItem,
+    options?: {
+      chip?: string;
+      baudRate?: number;
+      progressCallback?: (progress: number, status: string) => void;
+      binaryUrl?: string;
+      boardName?: string;
+    }
+  ): { promise: Promise<{ success: boolean }>, streamIdPromise: Promise<string> } {
+    const streamId = 'web-flash-' + Date.now();
+    const streamIdPromise = Promise.resolve(streamId);
+
+    const promise = (async (): Promise<{ success: boolean }> => {
+      // Subscribe to progress updates
+      let progressSub: Subscription | null = null;
+      if (options?.progressCallback) {
+        progressSub = this.webFlasher.progress$.subscribe((p: FlashProgress) => {
+          options.progressCallback!(p.progress, p.message);
+        });
+      }
+
+      try {
+        let binaryUrl = options?.binaryUrl;
+
+        // If no URL provided, create a Blob URL from the binary string data
+        if (!binaryUrl) {
+          const length = file.data.length;
+          const uint8Array = new Uint8Array(length);
+          for (let j = 0; j < length; j++) {
+            uint8Array[j] = file.data.charCodeAt(j) & 0xff;
+          }
+          const blob = new Blob([uint8Array], { type: 'application/octet-stream' });
+          binaryUrl = URL.createObjectURL(blob);
+        }
+
+        const boardName = options?.boardName || options?.chip || 'esp32';
+        const boardType = WebFlasherService.detectBoardType(boardName);
+
+        const success = await this.webFlasher.flash({
+          boardType,
+          boardName,
+          binaryUrl,
+          chip: options?.chip,
+          baudRate: options?.baudRate,
+          flashAddress: file.address,
+        });
+
+        return { success };
+      } finally {
+        if (progressSub) {
+          progressSub.unsubscribe();
+        }
+      }
+    })();
+
+    return { promise, streamIdPromise };
   }
 }

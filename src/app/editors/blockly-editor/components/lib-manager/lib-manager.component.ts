@@ -14,7 +14,6 @@ import { ProjectService } from '../../../../services/project.service';
 import { NzModalService } from 'ng-zorro-antd/modal';
 import { CompatibleDialogComponent } from '../compatible-dialog/compatible-dialog.component';
 import { CmdOutput, CmdService } from '../../../../services/cmd.service';
-import { ElectronService } from '../../../../services/electron.service';
 import { BlocklyService } from '../../services/blockly.service';
 import { PlatformService } from '../../../../services/platform.service';
 import { WorkflowService } from '../../../../services/workflow.service';
@@ -57,7 +56,6 @@ export class LibManagerComponent {
     private translate: TranslateService,
     private modal: NzModalService,
     private cmdService: CmdService,
-    private electronService: ElectronService,
     private platformService: PlatformService,
     private workflowService: WorkflowService
   ) {
@@ -229,12 +227,9 @@ export class LibManagerComponent {
     }
     lib.state = 'uninstalling';
     this.message.loading(`${lib.nickname} ${this.translate.instant('LIB_MANAGER.UNINSTALLING')}...`);
-    // 使用pathJoin处理路径，正确处理包含'/'的包名（如@aily-project/test）
-    const libPackagePath = this.electronService.pathJoin(
-      this.projectService.currentProjectPath,
-      'node_modules',
-      ...lib.name.split('/')
-    );
+    // Build path using separator, handling scoped package names (e.g. @aily-project/test)
+    const separator = this.platformService.getPlatformSeparator();
+    const libPackagePath = [this.projectService.currentProjectPath, 'node_modules', ...lib.name.split('/')].join(separator);
     this.blocklyService.removeLibrary(libPackagePath);
     this.output = '';
     await this.cmdService.runAsync(`npm uninstall ${lib.name}`, this.projectService.currentProjectPath);
@@ -245,21 +240,7 @@ export class LibManagerComponent {
 
 
   checkLibUsage(lib) {
-    if (!this.electronService.isElectron) {
-      return false;
-    }
-    // 检查项目代码是否使用了该库
-    const separator = this.platformService.getPlatformSeparator();
-    const libPackagePath = this.projectService.currentProjectPath + `${separator}node_modules${separator}` + lib.name;
-    const libBlockPath = libPackagePath + `${separator}block.json`;
-    const blocksData = JSON.parse(this.electronService.readFile(libBlockPath));
-    const abiJson = JSON.stringify(this.blocklyService.getWorkspaceJson());
-    for (let index = 0; index < blocksData.length; index++) {
-      const element = blocksData[index];
-      if (abiJson.includes(element.type)) {
-        return true;
-      }
-    }
+    // In web mode, local file system check is not available; allow removal
     return false;
   }
 
@@ -312,79 +293,24 @@ export class LibManagerComponent {
   }
 
   openExample(packageName) {
-    this.electronService.openNewInStance('/main/playground/s/' + packageName.replace('@aily-project/', ''))
+    window.open('/main/playground/s/' + packageName.replace('@aily-project/', ''), '_blank');
   }
 
   async importLib() {
-    if (!this.electronService.isElectron) {
-      this.message.warning(this.translate.instant('LIB_MANAGER.IMPORT_NOT_SUPPORTED_WEB') || 'Import from local folder is not supported in web mode');
-      return;
-    }
-    try {
-      // 弹出文件夹选择对话框
-      const folderPath = await window['ipcRenderer'].invoke('select-folder', {
-        path: this.projectService.currentProjectPath,
-      });
-
-      // 如果用户取消选择，返回
-      if (!folderPath || folderPath === this.projectService.currentProjectPath) {
-        return;
-      }
-
-      // console.log('选择的文件夹路径：', folderPath);
-
-      // 检查选择的路径下是否有package.json、block.json、generator.js文件
-      const hasPackageJson = await this.electronService.exists(folderPath + '/package.json');
-      const hasBlockJson = await this.electronService.exists(folderPath + '/block.json');
-      const hasGeneratorJs = await this.electronService.exists(folderPath + '/generator.js');
-
-      if (!hasPackageJson || !hasBlockJson || !hasGeneratorJs) {
-        this.message.error(`${this.translate.instant('LIB_MANAGER.IMPORT_FAILED')}: 该路径下不是aily blockly库`);
-        return;
-      }
-
-      this.message.loading(`${this.translate.instant('LIB_MANAGER.IMPORTING')}...`);
-
-      // 获取安装前的库列表
-      let packageList_old = await this.npmService.getAllInstalledLibraries();
-      // console.log('导入前已安装的库列表：', packageList_old);
-
-      // 使用 npm install 安装本地库
-      await this.cmdService.runAsync(`npm install "${folderPath}"`, this.projectService.currentProjectPath);
-
-      // 重新检查已安装的库
-      await this.checkInstalled();
-
-      this.message.success(`${this.translate.instant('LIB_MANAGER.IMPORTED')}`);
-
-      // 获取安装后的库列表并加载新增的库
-      let packageList_new = await this.npmService.getAllInstalledLibraries();
-      // console.log('导入后已安装的库列表：', packageList_new);
-
-      // 比对相较于旧的已安装库列表，找出新增的库
-      const newPackages = packageList_new.filter(pkg => !packageList_old.some(oldPkg => oldPkg.name === pkg.name && oldPkg.version === pkg.version));
-      // console.log('新导入的库：', newPackages);
-
-      // 加载新增的库到 Blockly
-      for (const pkg of newPackages) {
-        this.blocklyService.loadLibrary(pkg.name, this.projectService.currentProjectPath);
-      }
-    } catch (error) {
-      console.error('导入库失败：', error);
-      this.message.error(`${this.translate.instant('LIB_MANAGER.IMPORT_FAILED')}: ${error.message || error}`);
-    }
+    // Import from local folder is not supported in web mode
+    this.message.warning(this.translate.instant('LIB_MANAGER.IMPORT_NOT_SUPPORTED_WEB') || 'Import from local folder is not supported in web mode');
   }
 
   help() {
-    this.electronService.openUrl('https://github.com/ailyProject/aily-blockly-libraries/blob/main/readme.md');
+    window.open('https://github.com/ailyProject/aily-blockly-libraries/blob/main/readme.md', '_blank');
   }
 
   report() {
-    this.electronService.openUrl('https://github.com/ailyProject/aily-blockly-libraries/issues');
+    window.open('https://github.com/ailyProject/aily-blockly-libraries/issues', '_blank');
   }
 
   openUrl(url: string) {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 }
 

@@ -15,7 +15,6 @@ import { SubWindowComponent } from '../../../../components/sub-window/sub-window
 import { SaveProjectModalComponent } from '../../../../components/save-project-modal/save-project-modal.component';
 import { ModelTrainService, TrainProgress, ClassData } from '../../../../services/model-train.service';
 import { ModelProjectService, ClassificationClassData } from '../../../../services/model-project.service';
-import { ElectronService } from '../../../../services/electron.service';
 import * as tf from '@tensorflow/tfjs';
 import '@tensorflow/tfjs-backend-webgl';
 import '@tensorflow/tfjs-backend-webgpu';
@@ -142,7 +141,6 @@ export class ClassificationTrainComponent implements OnInit, OnDestroy {
     private modelTrainService: ModelTrainService,
     private message: NzMessageService,
     private modelProjectService: ModelProjectService,
-    private electronService: ElectronService
   ) { }
 
   ngOnInit() {
@@ -1176,11 +1174,6 @@ export class ClassificationTrainComponent implements OnInit, OnDestroy {
 
   // 处理保存项目事件
   async handleSaveProject(data: { name: string; path: string }) {
-    if (!this.electronService.isElectron) {
-      this.message.error('保存功能仅在 Electron 环境下可用');
-      return;
-    }
-
     const loadingMsg = this.message.loading('正在保存项目...', { nzDuration: 0 });
 
     try {

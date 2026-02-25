@@ -6,7 +6,6 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { ProjectService } from '../../../services/project.service';
 import { ConfigService } from '../../../services/config.service';
-import { ElectronService } from '../../../services/electron.service';
 import { CmdService } from '../../../services/cmd.service';
 import { CrossPlatformCmdService } from '../../../services/cross-platform-cmd.service';
 import { PlaygroundService } from '../playground.service';
@@ -42,7 +41,6 @@ export class SubjectItemComponent {
     private configService: ConfigService,
     private projectService: ProjectService,
     private message: NzMessageService,
-    private electronService: ElectronService,
     private cmdService: CmdService,
     private crossPlatformCmdService: CrossPlatformCmdService,
     private playgroundService: PlaygroundService,
@@ -89,11 +87,10 @@ export class SubjectItemComponent {
     currentItem.loading = true;
     
     try {
-      if (!this.electronService.isElectron) {
-        this.message.warning(this.translate.instant('PLAYGROUND.WEB_MODE_NOT_SUPPORTED') || 'This feature is not available in web mode');
-        currentItem.loading = false;
-        return;
-      }
+      // Local file system example loading not available in web mode
+      this.message.warning(this.translate.instant('PLAYGROUND.WEB_MODE_NOT_SUPPORTED') || 'This feature is not available in web mode');
+      currentItem.loading = false;
+      return;
       const appDataPath = this.configService.data.appdata_path[this.configService.data.platform].replace('%HOMEPATH%', window['path'].getUserHome());
       const examplePath = `${appDataPath}/node_modules/${this.exampleItem.name}/${path}`;
       const abiFilePath = `${examplePath}/project.abi`;
@@ -129,7 +126,7 @@ export class SubjectItemComponent {
 
   openUrl(url = 'https://arduino.me') {
     if (url) {
-      this.electronService.openUrl(url);
+      window.open(url, '_blank');
     } else {
       this.message.info(this.translate.instant('PLAYGROUND.NO_TUTORIAL_PROVIDED'));
     }

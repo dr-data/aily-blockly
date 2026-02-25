@@ -11,7 +11,6 @@ import { NzMessageService } from 'ng-zorro-antd/message';
 import { SubWindowComponent } from '../../../../components/sub-window/sub-window.component';
 import { SaveProjectModalComponent } from '../../../../components/save-project-modal/save-project-modal.component';
 import { ModelProjectService } from '../../../../services/model-project.service';
-import { ElectronService } from '../../../../services/electron.service';
 
 // 标注框接口
 interface BoundingBox {
@@ -156,7 +155,6 @@ export class DetectionTrainComponent implements OnInit, OnDestroy {
     private route: ActivatedRoute,
     private message: NzMessageService,
     private modelProjectService: ModelProjectService,
-    private electronService: ElectronService
   ) { }
 
   ngOnInit() {
@@ -951,11 +949,7 @@ export class DetectionTrainComponent implements OnInit, OnDestroy {
   }
 
   async handleSaveProject(data: { name: string; path: string }) {
-    if (!this.electronService.isElectron) {
-      this.message.error('保存功能仅在 Electron 环境下可用');
-      return;
-    }
-
+    // Web mode: save via cloud API (local FS save not available)
     // 先保存当前标注
     this.saveCurrentAnnotation();
 

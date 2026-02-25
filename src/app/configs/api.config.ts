@@ -107,4 +107,7 @@ export const API = {
   get downloadFirmware() { return `${getServerUrl()}/api/v1/firmware/download`; },
   // altcha
   get altchaChallenge() { return `${getServerUrl()}/api/v1/altcha`; },
+  // chat (backend OpenRouter proxy)
+  get chatComplete() { return `${getServerUrl()}/api/chat`; },
+  get chatStream() { return `${getServerUrl()}/api/chat/stream`; },
 };

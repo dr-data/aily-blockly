@@ -8,7 +8,6 @@
 
 import { Injectable, OnDestroy } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { ElectronService } from '../../../services/electron.service';
 import { ProjectService } from '../../../services/project.service';
 import { BlocklyService } from '../../../editors/blockly-editor/services/blockly.service';
 import { convertAbsToAbi, convertAbiToAbsWithLineMap } from '../tools/abiAbsConverter';
@@ -78,8 +77,10 @@ export class AbsAutoSyncService implements OnDestroy {
   /** 当前项目路径 */
   private currentProjectPath = '';
 
+  /** In-memory storage for ABS content and versions (web mode replacement for file I/O) */
+  private memoryStore = new Map<string, string>();
+
   constructor(
-    private electronService: ElectronService,
     private projectService: ProjectService,
     private blocklyService: BlocklyService
   ) {
@@ -166,12 +167,10 @@ export class AbsAutoSyncService implements OnDestroy {
       // 同步更新 blockLineMap
       this.blocklyService.absBlockLineMap.next(blockLineMap);
       
-      // 写入 ABS 文件
+      // Store ABS content in memory (web mode)
       const absFilePath = this.getAbsFilePath();
-      console.log('[AbsAutoSync] Writing ABS file to:', absFilePath);
-      console.log('[AbsAutoSync] Content length:', absContent?.length || 0);
-      this.electronService.writeFile(absFilePath, absContent);
-      console.log('[AbsAutoSync] Write completed for:', absFilePath);
+      console.log('[AbsAutoSync] Storing ABS content, length:', absContent?.length || 0);
+      this.memoryStore.set(absFilePath, absContent);
       
       // 保存版本历史
       if (saveVersion && this.config.enableVersionHistory) {
@@ -199,14 +198,12 @@ export class AbsAutoSyncService implements OnDestroy {
     
     try {
       const absFilePath = this.getAbsFilePath();
-      
-      if (!this.electronService.exists(absFilePath)) {
-        console.warn('[AbsAutoSync] ABS file does not exist');
+      const absContent = this.memoryStore.get(absFilePath);
+
+      if (!absContent) {
+        console.warn('[AbsAutoSync] ABS content not found in memory');
         return false;
       }
-      
-      // 读取 ABS 文件
-      const absContent = this.electronService.readFile(absFilePath);
       
       // 转换为 ABI JSON
       const result = convertAbsToAbi(absContent);
@@ -242,20 +239,15 @@ export class AbsAutoSyncService implements OnDestroy {
     
     try {
       const historyDir = this.getHistoryDir();
-      
-      // 确保历史目录存在
-      if (!this.electronService.exists(historyDir)) {
-        window['fs'].mkdirSync(historyDir, { recursive: true });
-      }
-      
+
       // 生成版本信息
       const timestamp = new Date();
       const id = this.formatTimestamp(timestamp);
       const filename = `${id}.abs`;
-      
+
       // 统计信息
       const stats = this.getAbsStats(absContent);
-      
+
       const version: AbsVersion = {
         id,
         timestamp,
@@ -264,10 +256,10 @@ export class AbsAutoSyncService implements OnDestroy {
         blockCount: stats.blockCount,
         variableCount: stats.variableCount
       };
-      
-      // 保存版本文件
+
+      // Store version in memory (web mode)
       const versionFilePath = `${historyDir}/${filename}`;
-      this.electronService.writeFile(versionFilePath, absContent);
+      this.memoryStore.set(versionFilePath, absContent);
       
       // 更新 manifest
       await this.updateManifest(version);
@@ -302,23 +294,21 @@ export class AbsAutoSyncService implements OnDestroy {
       const historyDir = this.getHistoryDir();
       const versionFilePath = `${historyDir}/${versionId}.abs`;
       
-      if (!this.electronService.exists(versionFilePath)) {
-        console.error('[AbsAutoSync] Version file not found:', versionId);
+      const absContent = this.memoryStore.get(versionFilePath);
+      if (!absContent) {
+        console.error('[AbsAutoSync] Version not found in memory:', versionId);
         return false;
       }
-      
-      // 保存当前版本（回滚前的状态）
+
+      // 保存当前version (rollback backup)
       const currentAbs = await this.exportToAbs(false);
       if (currentAbs) {
         await this.saveVersion(currentAbs, `回滚前备份 (回滚到 ${versionId})`);
       }
-      
-      // 读取目标版本
-      const absContent = this.electronService.readFile(versionFilePath);
-      
-      // 写入 ABS 文件
+
+      // Store as current ABS
       const absFilePath = this.getAbsFilePath();
-      this.electronService.writeFile(absFilePath, absContent);
+      this.memoryStore.set(absFilePath, absContent);
       
       // 导入到工作区
       return await this.importFromAbs();
@@ -335,12 +325,7 @@ export class AbsAutoSyncService implements OnDestroy {
     try {
       const historyDir = this.getHistoryDir();
       const versionFilePath = `${historyDir}/${versionId}.abs`;
-      
-      if (!this.electronService.exists(versionFilePath)) {
-        return null;
-      }
-      
-      return this.electronService.readFile(versionFilePath);
+      return this.memoryStore.get(versionFilePath) || null;
     } catch (error) {
       console.error('[AbsAutoSync] Failed to get version content:', error);
       return null;
@@ -466,11 +451,8 @@ export class AbsAutoSyncService implements OnDestroy {
   private loadManifest(): VersionManifest | null {
     try {
       const manifestPath = this.getManifestPath();
-      if (!this.electronService.exists(manifestPath)) {
-        return null;
-      }
-      
-      const content = this.electronService.readFile(manifestPath);
+      const content = this.memoryStore.get(manifestPath);
+      if (!content) return null;
       return JSON.parse(content);
     } catch (error) {
       console.error('[AbsAutoSync] Failed to load manifest:', error);
@@ -495,23 +477,17 @@ export class AbsAutoSyncService implements OnDestroy {
     // 清理旧版本
     if (manifest.versions.length > manifest.maxVersions) {
       const toRemove = manifest.versions.splice(manifest.maxVersions);
-      
-      // 删除旧版本文件
+
+      // Remove old version files from memory
       for (const version of toRemove) {
-        try {
-          const filePath = `${this.getHistoryDir()}/${version.filename}`;
-          if (this.electronService.exists(filePath)) {
-            this.electronService.deleteFile(filePath);
-          }
-        } catch (e) {
-          // 忽略删除失败
-        }
+        const filePath = `${this.getHistoryDir()}/${version.filename}`;
+        this.memoryStore.delete(filePath);
       }
     }
-    
-    // 保存 manifest
+
+    // Store manifest in memory
     const manifestPath = this.getManifestPath();
-    this.electronService.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+    this.memoryStore.set(manifestPath, JSON.stringify(manifest, null, 2));
   }
 
   /**

@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { WebSerialService } from './web-serial.service';
 
 @Injectable({
   providedIn: 'root'
@@ -8,12 +9,20 @@ export class SerialService {
   // 编译上传时，通过这里获取串口
   currentPort;
 
-  constructor() { }
+  // Holds the currently selected Web Serial port object for connect/disconnect
+  private selectedWebSerialPort: SerialPort | null = null;
+
+  constructor(private webSerialService: WebSerialService) { }
 
   isWebSerialSupported(): boolean {
-    return 'serial' in navigator;
+    return this.webSerialService.isSupported;
   }
 
+  /**
+   * Prompt the user to select a serial port via the Web Serial picker.
+   * Returns a list with a single PortItem on success, or an empty list
+   * if the user cancels or Web Serial is unavailable.
+   */
   async getSerialPorts(): Promise<PortItem[]> {
     if (!this.isWebSerialSupported()) {
       console.warn('Web Serial API is not supported in this browser. Use Chrome or Edge.');
@@ -21,7 +30,10 @@ export class SerialService {
     }
 
     try {
-      const port = await (navigator as any).serial.requestPort();
+      const port = await this.webSerialService.requestPort();
+      if (!port) return [];
+
+      this.selectedWebSerialPort = port;
       const info = port.getInfo();
       return [{
         port: port,
@@ -38,12 +50,15 @@ export class SerialService {
     }
   }
 
+  /**
+   * Returns previously-paired ports without triggering the browser picker.
+   */
   async getPairedPorts(): Promise<PortItem[]> {
     if (!this.isWebSerialSupported()) return [];
 
     try {
-      const ports = await (navigator as any).serial.getPorts();
-      return ports.map((port: any, index: number) => {
+      const ports = await this.webSerialService.getPorts();
+      return ports.map((port: SerialPort, index: number) => {
         const info = port.getInfo();
         return {
           port: port,
@@ -57,16 +72,36 @@ export class SerialService {
       return [];
     }
   }
+
+  /**
+   * Returns the underlying WebSerialService for direct data streaming
+   * and connect/disconnect operations in web mode.
+   */
+  getWebSerialService(): WebSerialService {
+    return this.webSerialService;
+  }
+
+  /**
+   * Get the currently selected Web Serial port (from requestPort).
+   */
+  getSelectedWebSerialPort(): SerialPort | null {
+    return this.selectedWebSerialPort;
+  }
+
+  /**
+   * Set the selected Web Serial port (e.g. from a PortItem).
+   */
+  setSelectedWebSerialPort(port: SerialPort | null): void {
+    this.selectedWebSerialPort = port;
+  }
 }
 
 
 export interface PortItem {
-  port?: any,  // SerialPort 对象（浏览器环境）或字符串（Electron 环境）
+  port?: any,  // SerialPort object (browser) or string (Electron)
   name?: string,
-  // boardName?: string,
   text?: string,
   type?: string,
   icon?: string,
   disabled?: boolean
 }
-

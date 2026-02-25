@@ -10,13 +10,11 @@ import { ActivatedRoute } from '@angular/router';
 import { NzLayoutComponent, NzLayoutModule } from "ng-zorro-antd/layout";
 import { NzResizableModule, NzResizeEvent } from 'ng-zorro-antd/resizable';
 import { NzMessageService } from 'ng-zorro-antd/message';
-import { BuilderService } from '../../services/builder.service';
-import { UploaderService } from '../../services/uploader.service';
-import { ElectronService } from '../../services/electron.service';
 import { ShortcutService, ShortcutAction, ShortcutKeyMapping } from './services/shortcut.service';
 import { Subscription } from 'rxjs';
 import { ViewChild, AfterViewInit, OnInit, OnDestroy } from '@angular/core';
 import { _ProjectService } from './services/project.service';
+import { CloudProjectService, FileTreeNode } from '../../services/cloud-project.service';
 
 export interface OpenedFile {
   path: string;      // 文件路径
@@ -69,6 +67,14 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   // 定期保存状态的定时器
   private saveStateTimer?: any;
 
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
+
+  /** Cloud project ID extracted from route params (web mode only). */
+  cloudProjectId: string | null = null;
+
   get projectPath() {
     return this.projectService.currentProjectPath
   }
@@ -79,10 +85,8 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
     private _ProjectService: _ProjectService,
     private activatedRoute: ActivatedRoute,
     private message: NzMessageService,
-    private builderService: BuilderService,
-    private uploadService: UploaderService,
-    private electronService: ElectronService,
     private shortcutService: ShortcutService,
+    private cloudProjectService: CloudProjectService,
   ) {
   }
 
@@ -93,19 +97,22 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
     // 注册当前组件到 _ProjectService
     this._ProjectService.registerCodeEditor(this);
 
-    this.activatedRoute.queryParams.subscribe(params => {
-      if (params['path']) {
-        console.log('project path', params['path']);
-        try {
-          this.loadProject(params['path']);
-        } catch (error) {
-          console.error('加载项目失败', error);
-          this.message.error('加载项目失败，请检查项目文件是否完整');
+    if (this.isCloudMode) {
+      // Web SaaS mode: get projectId from parent route /project/:projectId/code
+      this.activatedRoute.parent?.params.subscribe(params => {
+        const projectId = params['projectId'];
+        if (projectId) {
+          this.cloudProjectId = projectId;
+          console.log('Cloud project ID (code editor)', projectId);
+          this.loadCloudProject(projectId).catch(error => {
+            console.error('加载云端项目失败', error);
+            this.message.error('加载项目失败，请检查网络连接');
+          });
+        } else {
+          this.message.error('没有找到项目ID');
         }
-      } else {
-        this.message.error('没有找到项目路径');
-      }
-    });
+      });
+    }
 
     // 初始化快捷键监听
     this.initShortcutListeners();
@@ -131,86 +138,78 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
       clearInterval(this.saveStateTimer);
     }
 
-    this.builderService.cancel();
-    this.uploadService.cancel();
-
-    this.electronService.setTitle('aily blockly');
+    document.title = 'aily blockly';
 
     // 清理快捷键监听器
     this.cleanupShortcutListeners();
+
+    if (this.isCloudMode) {
+      this.cloudProjectService.closeProject();
+    }
   }
 
   ngAfterViewInit(): void {
 
   }
 
-  async loadProject(projectPath: string) {
-    // 判断当前目录下是否有package.json和ino文件
-    if (!this.electronService.exists(projectPath + '/package.json')) {
-      const fileList = this.electronService.readDir(projectPath);
-      if (this.hasFileWithExtension(fileList, '.ino')) {
-        const projectName = projectPath.split(/[\/\\]/).filter(Boolean).pop() || ''
-        const packageData = {
-          version: '1.0.0',
-          name: projectName,
-          platform: 'arduino'
-        }
-        this.electronService.writeFile(projectPath + '/package.json', JSON.stringify(packageData))
-      }
-    }
+  // loadProject is not used in web mode; project loading happens via loadCloudProject
 
-    const packageJson = JSON.parse(this.electronService.readFile(`${projectPath}/package.json`));
-    this.electronService.setTitle(`aily blockly - ${packageJson.name}`);
-    this.projectService.currentPackageData = packageJson;
-    // 添加到最近打开的项目
-    this.projectService.addRecentlyProject({ name: packageJson.name, path: projectPath, nickname: packageJson.nickname || packageJson.name });
-    // 设置当前项目路径和package.json数据
-    this.projectService.currentPackageData = packageJson;
-    this.projectService.currentProjectPath = projectPath;
+  /**
+   * Load a project from the cloud backend (web SaaS mode).
+   * Sets up project metadata and signals readiness.
+   */
+  async loadCloudProject(projectId: string) {
+    const project = await this.cloudProjectService.openProject(projectId);
+    const packageJson: any = {
+      name: project.name,
+      nickname: project.nickname || project.name,
+      platform: 'arduino',
+    };
 
+    document.title = `aily blockly - ${packageJson.name}`;
+    this.projectService.currentPackageData = packageJson;
     this.projectService.stateSubject.next('loaded');
-    // 7. 后台安装开发板依赖
-    // this.npmService.installBoardDeps()
-    //   .then(() => {
-    //     console.log('install board dependencies success');
-    //   })
-    //   .catch(err => {
-    //     console.error('install board dependencies error', err);
-    //   });
   }
 
-  // 从文件树选择文件时触发
-  async selectedFileChange(file: any) {
-    // 先保存当前标签页的状态
+  // 从文件树选择文件时触发 (cloud mode)
+  async selectedFileChangeCloud(file: any) {
+    // Save current tab state first
     this.saveCurrentTabState();
 
     const filePath = file.path;
-    // 检查文件是否已经打开
     const existingFileIndex = this.openedFiles.findIndex(f => f.path === filePath);
 
     if (existingFileIndex >= 0) {
-      // 如果已经打开，切换到该标签页
       this.selectedIndex = existingFileIndex;
     } else {
-      // 否则新建标签页
-      if (!this.electronService.isElectron) { return; }
-      const content = window['fs'].readFileSync(filePath);
-      const newFile: OpenedFile = {
-        path: filePath,
-        title: file.title,
-        content: content,
-        isDirty: false,
-        editorState: {} // 初始化编辑器状态
-      };
-
-      this.openedFiles.push(newFile);
-      this.selectedIndex = this.openedFiles.length - 1;
+      // Read file content from cloud API
+      try {
+        const content = await this.cloudProjectService.readFile(this.cloudProjectId!, filePath).toPromise();
+        const newFile: OpenedFile = {
+          path: filePath,
+          title: file.title || filePath.split('/').pop() || filePath,
+          content: content || '',
+          isDirty: false,
+          editorState: {}
+        };
+        this.openedFiles.push(newFile);
+        this.selectedIndex = this.openedFiles.length - 1;
+      } catch (error) {
+        console.error('读取云端文件失败:', error);
+        this.message.error(`无法读取文件: ${filePath}`);
+        return;
+      }
     }
 
-    // 延迟更新代码，确保界面已更新
     setTimeout(() => {
       this.updateCurrentCode();
     }, 0);
+  }
+
+  // Electron-only file selection; in web mode, use selectedFileChangeCloud instead
+  async selectedFileChange(file: any) {
+    // Not available in web mode; use selectedFileChangeCloud
+    return;
   }
 
   /**
@@ -288,10 +287,27 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // 保存文件
   async saveFile(index: number): Promise<void> {
-    if (!this.electronService.isElectron) { return; }
     const file = this.openedFiles[index];
-    window['fs'].writeFileSync(file.path, file.content);
-    file.isDirty = false;
+
+    if (this.isCloudMode && this.cloudProjectId) {
+      // Cloud mode: save via HTTP API
+      try {
+        await this.cloudProjectService.writeFile(
+          this.cloudProjectId,
+          file.path,
+          file.content
+        ).toPromise();
+        file.isDirty = false;
+        return;
+      } catch (error) {
+        console.error('Cloud save failed:', error);
+        this.message.error(`保存文件 ${file.title} 失败`);
+        return;
+      }
+    }
+
+    // Local file saving not available in web mode
+    return;
   }
 
   // 保存当前文件
@@ -402,40 +418,37 @@ export class CodeEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   onOpenFileRequest(event: { filePath: string, position: any }): void {
     console.log('收到打开文件请求:', event);
 
-    // 检查文件是否存在
-    if (!this.electronService.exists(event.filePath)) {
-      this.message.error(`文件不存在: ${event.filePath}`);
-      return;
-    }
-
     // 检查文件是否已经打开
     const existingFileIndex = this.openedFiles.findIndex(f => f.path === event.filePath);
 
     if (existingFileIndex >= 0) {
       // 如果已经打开，切换到该标签页
       this.selectedIndex = existingFileIndex;
-    } else {
-      try {
-        // 否则新建标签页
-        if (!this.electronService.isElectron) { return; }
-        const content = window['fs'].readFileSync(event.filePath);
-        const fileName = event.filePath.split(/[\/\\]/).pop() || '';
-
-        const newFile: OpenedFile = {
-          path: event.filePath,
-          title: fileName,
-          content: content,
-          isDirty: false,
-          editorState: {}
-        };
-
-        this.openedFiles.push(newFile);
-        this.selectedIndex = this.openedFiles.length - 1;
-      } catch (error) {
-        console.error('读取文件失败:', error);
-        this.message.error(`无法打开文件: ${event.filePath}`);
-        return;
-      }
+    } else if (this.isCloudMode && this.cloudProjectId) {
+      // Cloud mode: read file from API
+      const fileName = event.filePath.split(/[\/\\]/).pop() || '';
+      this.cloudProjectService.readFile(this.cloudProjectId, event.filePath).subscribe({
+        next: (content) => {
+          const newFile: OpenedFile = {
+            path: event.filePath,
+            title: fileName,
+            content: content || '',
+            isDirty: false,
+            editorState: {}
+          };
+          this.openedFiles.push(newFile);
+          this.selectedIndex = this.openedFiles.length - 1;
+          setTimeout(() => {
+            this.updateCurrentCode();
+            setTimeout(() => this.jumpToPosition(event.position), 100);
+          }, 0);
+        },
+        error: (error) => {
+          console.error('读取云端文件失败:', error);
+          this.message.error(`无法打开文件: ${event.filePath}`);
+        }
+      });
+      return;
     }
 
     // 延迟更新代码并跳转到指定位置

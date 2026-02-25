@@ -1,6 +1,5 @@
 import { Component, OnInit } from '@angular/core';
 import { ProjectService } from '../../../../services/project.service';
-import { ElectronService } from '../../../../services/electron.service';
 import { BuilderService } from '../../../../services/builder.service';
 import { ActionService } from '../../../../services/action.service';
 import { WorkflowService, ProcessState } from '../../../../services/workflow.service';
@@ -50,7 +49,6 @@ export class DevToolComponent implements OnInit {
 
   constructor(
     private projectService: ProjectService,
-    private electronService: ElectronService,
     private messageService: NzMessageService,
     private configService: ConfigService,
     private builderService: BuilderService,
@@ -152,24 +150,7 @@ export class DevToolComponent implements OnInit {
         }, 3000);
       });
 
-      const defaultBuildPath = await this.projectService.getBuildPath();
-  
-      if (this.electronService.isElectron) {
-        // 检查目录是否存在
-        if (window['fs'].existsSync(defaultBuildPath)) {
-          // 删除buildPath目录
-          console.log('Deleting build folder:', defaultBuildPath);
-          this.electronService.deleteDir(defaultBuildPath);
-        }
-
-        // 检查.temp目录是否存在
-        const tempDirPath = this.electronService.pathJoin(this.projectService.currentProjectPath, '.temp');
-        if (this.electronService.exists(tempDirPath)) {
-          console.log('Deleting .temp directory:', tempDirPath);
-          this.electronService.deleteDir(tempDirPath);
-        }
-      }
-
+      // In web mode, build cache is managed server-side
       this.messageService.success('Clear build folder success');
     } catch (error) {
       if (error.message && error.message.includes('EBUSY')) {
@@ -183,9 +164,7 @@ export class DevToolComponent implements OnInit {
   }
 
   openWebDevTools() {
-    if (!this.electronService.isElectron) return;
-    // 打开开发者工具
-    window['ipcRenderer'].send('open-dev-tools');
+    // Not available in web mode; use browser DevTools instead
   }
 
   help() {
@@ -197,16 +176,11 @@ export class DevToolComponent implements OnInit {
   }
 
   openResources() {
-    if (!this.electronService.isElectron) return;
-    this.electronService.openByExplorer(window['path'].getAppDataPath());
+    // Not available in web mode; resources are managed server-side
   }
 
   async openCompileFolder() {
-    const buildPath = await this.projectService.getBuildPath();
-    if (!this.electronService.exists(buildPath)) {
-      this.messageService.warning('Compile folder does not exist');
-      return;
-    }
-    this.electronService.openByExplorer(buildPath);
+    // Not available in web mode; compile output is managed server-side
+    this.messageService.warning('Compile folder browsing is not available in web mode');
   }
 }

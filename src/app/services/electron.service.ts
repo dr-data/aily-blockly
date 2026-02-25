@@ -4,401 +4,135 @@ import { Injectable } from '@angular/core';
   providedIn: 'root',
 })
 export class ElectronService {
-  isElectron = false;
-  electron: any = window['electronAPI'];
+  readonly isElectron = false;
 
   constructor() { }
 
   async init() {
-    if (this.electron && typeof this.electron.versions() == 'object') {
-      console.log('Running in electron', this.electron.versions());
-      this.isElectron = true;
-      // 在这里把 相关nodejs内容 挂载到 window 上
-      // 调用前先判断isElectron
-      for (let key in this.electron) {
-        // console.log('load ' + key);
-        window[key] = this.electron[key];
-      }
-    } else {
-      console.log('Running in browser');
-    }
+    console.log('Running in browser (web-only mode)');
   }
 
-  /**
-  * 读取文件内容
-  */
-  readFile(filePath: string) {
-    if (!this.isElectron) {
-      console.warn('readFile is not available in web mode');
-      return '';
-    }
-    return window['fs'].readFileSync(filePath, 'utf8');
+  readFile(_filePath: string): string {
+    console.warn('readFile is not available in web mode');
+    return '';
   }
 
-  /**
-   * 读取目录内容
-   */
-  readDir(dirPath: string) {
-    if (!this.isElectron) {
-      console.warn('readDir is not available in web mode');
-      return [];
-    }
-    return window['fs'].readDirSync(dirPath);
+  readDir(_dirPath: string): any[] {
+    console.warn('readDir is not available in web mode');
+    return [];
   }
 
-  /**
-   * 写文件
-   */
-  writeFile(filePath: string, content: string) {
-    if (!this.isElectron) {
-      console.warn('writeFile is not available in web mode');
-      return;
-    }
-    window['fs'].writeFileSync(filePath, content);
+  writeFile(_filePath: string, _content: string): void {
+    console.warn('writeFile is not available in web mode');
   }
 
-  /**
-   * 删除文件
-   */
-  deleteFile(filePath: string) {
-    if (!this.isElectron) {
-      console.warn('deleteFile is not available in web mode');
-      return;
-    }
-    return window['fs'].unlinkSync(filePath);
+  deleteFile(_filePath: string): void {
+    console.warn('deleteFile is not available in web mode');
   }
 
-  /**
-   * 删除目录
-   * @param dirPath 目录路径
-   * @param recursive 是否递归删除（默认为 true）
-   */
-  deleteDir(dirPath: string) {
-    if (!this.isElectron) {
-      console.warn('deleteDir is not available in web mode');
-      return;
-    }
-    return window['fs'].rmdirSync(dirPath);
+  deleteDir(_dirPath: string): void {
+    console.warn('deleteDir is not available in web mode');
   }
 
-  /**
-   * 删除文件或目录（自动判断类型）
-   * @param path 文件或目录路径
-   */
-  delete(path: string) {
-    if (this.isDirectory(path)) {
-      return this.deleteDir(path);
-    } else {
-      return this.deleteFile(path);
-    }
+  delete(_path: string): void {
+    console.warn('delete is not available in web mode');
   }
 
-  /**
- * 判断路径是否存在
- */
-  exists(path: string): boolean {
-    if (!this.isElectron) {
-      return false;
-    }
-    return window['fs'].existsSync(path)
+  exists(_path: string): boolean {
+    return false;
   }
 
-  /**
-   * 判断是否为目录
-   */
-  isDirectory(path: string) {
-    if (!this.isElectron) {
-      return false;
-    }
-    return window['fs'].isDirectory(path);
+  isDirectory(_path: string): boolean {
+    return false;
   }
 
-  isFile(path: string) {
-    return window['fs'].isFile(path);
+  isFile(_path: string): boolean {
+    return false;
   }
 
-  // join路径
-  pathJoin(...paths: string[]) {
-    if (!this.isElectron) {
-      return paths.join('/');
-    }
-    return window['path'].join(...paths);
+  pathJoin(...paths: string[]): string {
+    return paths.join('/');
   }
 
-  // 调用浏览器打开url
-  openUrl(url) {
-    if (!this.isElectron) {
-      window.open(url, '_blank');
-      return;
-    }
-    window['other'].openByBrowser(url);
+  openUrl(url: string): void {
+    window.open(url, '_blank');
   }
 
-  // 改变窗口title
-  setTitle(title: string) {
+  setTitle(title: string): void {
     document.title = title;
   }
 
-  // 打开一个新的实例窗口
-  openNewInStance(route, queryParams = null) {
-    if (!this.isElectron) {
-      const url = queryParams ? `${route}?${new URLSearchParams(queryParams).toString()}` : route;
-      window.open(url, '_blank');
-      return;
-    }
-    let target = {
-      route
-    }
-    if (queryParams) {
-      target['queryParams'] = queryParams
-    }
-    window['ipcRenderer'].invoke('open-new-instance', target);
-    // 基本用法 - 只传递路由
-    // await window.electronAPI.ipcRenderer.invoke('open-new-instance', {
-    //   route: 'main/blockly-editor'
-    // });
-
-    // // 高级用法 - 传递路由和查询参数
-    // await window.electronAPI.ipcRenderer.invoke('open-new-instance', {
-    //   route: 'main/blockly-editor',
-    //   queryParams: {
-    //     path: '/path/to/project',
-    //     mode: 'edit',
-    //     theme: 'dark'
-    //   }
-    // });
-
-    // // 处理返回结果
-    // const result = await window.electronAPI.ipcRenderer.invoke('open-new-instance', {
-    //   route: 'main/settings',
-    //   queryParams: { tab: 'general' }
-    // });
-
-    // if (result.success) {
-    //   console.log('新实例已启动，PID:', result.pid);
-    // } else {
-    //   console.error('启动失败:', result.error);
-    // }
+  openNewInStance(route: string, queryParams: Record<string, string> = null): void {
+    const url = queryParams ? `${route}?${new URLSearchParams(queryParams).toString()}` : route;
+    window.open(url, '_blank');
   }
 
-  /**
-   * 显示系统通知
-   * @param title 通知标题
-   * @param body 通知内容
-   * @param options 可选配置
-   * @returns Promise<{success: boolean, result?: any, error?: string}>
-   */
-  async notify(title: string, body: string, options?: {
+  async notify(title: string, body: string, _options?: {
     icon?: string;
     silent?: boolean;
     timeoutType?: 'default' | 'never';
     urgency?: 'normal' | 'critical' | 'low';
-  }) {
-    if (!this.isElectron) {
-      console.warn('Not in Electron environment, notification not supported');
-      return { success: false, error: 'Not in Electron environment' };
+  }): Promise<{ success: boolean; error?: string }> {
+    if ('Notification' in window) {
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body });
+        return { success: true };
+      }
     }
-
-    try {
-      const notificationOptions = {
-        title,
-        body,
-        ...options
-      };
-
-      const result = await window['notification'].show(notificationOptions);
-      return result;
-    } catch (error) {
-      console.warn('Show notification error:', error);
-      return { success: false, error: error.message };
-    }
+    return { success: false, error: 'Notifications not supported or denied' };
   }
 
-  /**
-   * 检查是否支持通知
-   * @returns Promise<boolean>
-   */
   async isNotificationSupported(): Promise<boolean> {
-    if (!this.isElectron) {
-      return false;
-    }
-
-    try {
-      return await window['notification'].isSupported();
-    } catch (error) {
-      console.error('Check notification support error:', error);
-      return false;
-    }
+    return 'Notification' in window;
   }
 
-  /**
-   * 检查当前窗口是否为活动窗口（是否获得焦点）
-   * @returns boolean
-   */
   isWindowFocused(): boolean {
-    if (!this.isElectron) {
-      // 在浏览器环境中使用 document.hasFocus()
-      return document.hasFocus();
-    }
-
-    try {
-      return window['iWindow'].isFocused();
-    } catch (error) {
-      console.error('Check window focus error:', error);
-      return false;
-    }
+    return document.hasFocus();
   }
 
-  /**
-   * 监听窗口获得焦点事件
-   * @param callback 回调函数
-   * @returns 取消监听的函数
-   */
   onWindowFocus(callback: () => void): () => void {
-    if (!this.isElectron) {
-      // 在浏览器环境中使用原生事件
-      const handler = () => callback();
-      window.addEventListener('focus', handler);
-      return () => window.removeEventListener('focus', handler);
-    }
-
-    try {
-      return window['iWindow'].onFocus(callback);
-    } catch (error) {
-      console.error('Listen window focus error:', error);
-      return () => {};
-    }
+    window.addEventListener('focus', callback);
+    return () => window.removeEventListener('focus', callback);
   }
 
-  /**
-   * 监听窗口失去焦点事件
-   * @param callback 回调函数
-   * @returns 取消监听的函数
-   */
   onWindowBlur(callback: () => void): () => void {
-    if (!this.isElectron) {
-      // 在浏览器环境中使用原生事件
-      const handler = () => callback();
-      window.addEventListener('blur', handler);
-      return () => window.removeEventListener('blur', handler);
-    }
-
-    try {
-      return window['iWindow'].onBlur(callback);
-    } catch (error) {
-      console.error('Listen window blur error:', error);
-      return () => {};
-    }
+    window.addEventListener('blur', callback);
+    return () => window.removeEventListener('blur', callback);
   }
 
-  /**
-   * 检查窗口是否最大化
-   * @returns boolean
-   */
   isWindowMaximized(): boolean {
-    if (!this.isElectron) {
-      return false;
-    }
-
-    try {
-      return window['iWindow'].isMaximized();
-    } catch (error) {
-      console.error('Check window maximized error:', error);
-      return false;
-    }
+    return false;
   }
 
-  /**
-   * 检查窗口是否最大化（同步方法，用于模板绑定）
-   * 注意：这里实际检测的是窗口最大化状态，而非全屏状态
-   * @returns boolean
-   */
   isWindowFullScreen(): boolean {
-    if (!this.isElectron) {
-      return false;
-    }
-
-    try {
-      return window['iWindow'].isMaximized();
-    } catch (error) {
-      console.error('Check window maximized error:', error);
-      return false;
-    }
+    return !!document.fullscreenElement;
   }
 
-  /**
-   * 监听窗口全屏状态变化事件
-   * @param callback 回调函数，参数为是否全屏
-   * @returns 取消监听的函数
-   */
   onWindowFullScreenChanged(callback: (isFullScreen: boolean) => void): () => void {
-    if (!this.isElectron) {
-      return () => {};
-    }
-
-    try {
-      return window['iWindow'].onFullScreenChanged(callback);
-    } catch (error) {
-      console.error('Listen window full screen changed error:', error);
-      return () => {};
-    }
+    const handler = () => callback(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', handler);
+    return () => document.removeEventListener('fullscreenchange', handler);
   }
 
-  /**
-   * 监听窗口最大化状态变化事件
-   * @param callback 回调函数，参数为是否最大化
-   * @returns 取消监听的函数
-   */
-  onWindowMaximizeChanged(callback: (isMaximized: boolean) => void): () => void {
-    if (!this.isElectron) {
-      return () => {};
-    }
-
-    try {
-      return window['iWindow'].onMaximizeChanged(callback);
-    } catch (error) {
-      console.error('Listen window maximize changed error:', error);
-      return () => {};
-    }
+  onWindowMaximizeChanged(_callback: (isMaximized: boolean) => void): () => void {
+    return () => {};
   }
 
-  openByExplorer(path){
-    if (!this.isElectron) {
-      console.warn('openByExplorer is not available in web mode');
-      return;
-    }
-    window['other'].openByExplorer(path);
+  openByExplorer(_path: string): void {
+    console.warn('openByExplorer is not available in web mode');
   }
 
-  /**
-   * 发送渲染进程就绪信号
-   */
-  sendRendererReady() {
-    if (this.isElectron) {
-      window['ipcRenderer'].send('renderer-ready');
-    }
+  sendRendererReady(): void {
+    // no-op in web mode
   }
 
-  /**
-   * 获取当前区域（异步方法）
-   */
   async currentRegion(): Promise<string> {
-    if (!this.isElectron) {
-      return '';
-    }
-    try {
-      return await window['env'].get('AILY_REGION') || '';
-    } catch (error) {
-      console.error('Get current region error:', error);
-      return '';
-    }
+    return '';
   }
 
-  /**
-   * 计算字符串内容的 SHA256 哈希值
-   * @param content 要计算哈希的字符串内容
-   * @returns SHA256 哈希值（十六进制字符串）
-   */
   async calculateHash(content: string): Promise<string> {
     const encoder = new TextEncoder();
     const data = encoder.encode(content);
@@ -407,18 +141,8 @@ export class ElectronService {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  /**
-   * 计算文件的 SHA256 哈希值
-   * @param filePath 文件路径
-   * @returns SHA256 哈希值（十六进制字符串）
-   */
-  async calculateFileHash(filePath: string): Promise<string> {
-    try {
-      const content = this.readFile(filePath);
-      return await this.calculateHash(content);
-    } catch (error) {
-      console.error('计算文件哈希值失败:', error);
-      throw error;
-    }
+  async calculateFileHash(_filePath: string): Promise<string> {
+    console.warn('calculateFileHash is not available in web mode');
+    return '';
   }
 }

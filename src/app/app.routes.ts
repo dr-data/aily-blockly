@@ -3,9 +3,37 @@ import { Routes } from '@angular/router';
 export const routes: Routes = [
     {
         path: '',
-        redirectTo: 'main',
+        redirectTo: 'dashboard',
         pathMatch: 'full'
     },
+    {
+        path: 'dashboard',
+        loadComponent: () => import('./pages/dashboard/dashboard.component').then(m => m.DashboardComponent)
+    },
+    {
+        path: 'new',
+        loadComponent: () => import('./pages/project-new/project-new.component').then(m => m.ProjectNewComponent)
+    },
+    {
+        path: 'project/:projectId',
+        loadComponent: () => import('./main-window/main-window.component').then(m => m.MainWindowComponent),
+        children: [
+            {
+                path: '',
+                redirectTo: 'blockly',
+                pathMatch: 'full'
+            },
+            {
+                path: 'blockly',
+                loadComponent: () => import('./editors/blockly-editor/blockly-editor.component').then(m => m.BlocklyEditorComponent)
+            },
+            {
+                path: 'code',
+                loadComponent: () => import('./editors/code-editor/code-editor.component').then(m => m.CodeEditorComponent)
+            }
+        ]
+    },
+    // Legacy routes: keep /main paths working during Electron-to-web transition
     {
         path: 'main',
         loadComponent: () => import('./main-window/main-window.component').then(m => m.MainWindowComponent),
@@ -52,17 +80,17 @@ export const routes: Routes = [
             }
         ]
     },
-    // {
-    //     path: 'ai-manager',
-    //     loadComponent: () => import('./pages/ai-manager/ai-manager.component').then(m => m.AiManagerComponent)
-    // },
-    // {
-    //     path:"sub",
-    //     loadComponent: () => import('./sub-window/sub-window.component').then(m => m.SubWindowComponent)
-    // },
     {
-        path: "project-new",
-        loadComponent: () => import('./windows/project-new/project-new.component').then(m => m.ProjectNewComponent)
+        path: 'examples',
+        loadComponent: () => import('./pages/example-gallery/example-gallery.component').then(m => m.ExampleGalleryComponent)
+    },
+    {
+        path: 'p/:shareId',
+        loadComponent: () => import('./pages/shared-project/shared-project.component').then(m => m.SharedProjectComponent)
+    },
+    {
+        path: 'auth/callback',
+        loadComponent: () => import('./pages/auth-callback/auth-callback.component').then(m => m.AuthCallbackComponent)
     },
     {
         path: "settings",
@@ -73,30 +101,6 @@ export const routes: Routes = [
         loadComponent: () => import('./windows/about/about.component').then(m => m.AboutComponent)
     },
     {
-        path: "serial-monitor",
-        loadComponent: () => import('./tools/serial-monitor/serial-monitor.component').then(m => m.SerialMonitorComponent)
-    },
-    {
-        path: "aily-chat",
-        loadComponent: () => import('./tools/aily-chat/aily-chat.component').then(m => m.AilyChatComponent)
-    },
-    {
-        path: "code-viewer",
-        loadComponent: () => import('./editors/blockly-editor/tools/code-viewer/code-viewer.component').then(m => m.CodeViewerComponent)
-    },
-    {
-        path: "simulator",
-        loadComponent: () => import('./tools/simulator/simulator.component').then(m => m.SimulatorComponent)
-    },
-    {
-        path: "iframe",
-        loadComponent: () => import('./windows/iframe/iframe.component').then(m => m.IframeComponent)
-    },
-    {
-        path: "model-store",
-        loadComponent: () => import('./tools/model-store/model-store.component').then(m => m.ModelStoreComponent)
-    },
-    {
         path: "model-deploy",
         children: [
             {
@@ -104,12 +108,10 @@ export const routes: Routes = [
                 redirectTo: 'sscma',
                 pathMatch: 'full'
             },
-            // 独立测试页面（带框架）- 必须放在 :step 路由之前
             {
                 path: 'sscma/test',
                 loadComponent: () => import('./windows/model-deploy/sscma-config/sscma-config.component').then(m => m.SscmaConfigComponent)
             },
-            // SSCMA 模型类型路由 - 支持步骤参数
             {
                 path: 'sscma',
                 loadComponent: () => import('./windows/model-deploy/sscma-deploy/sscma-deploy.component').then(m => m.SscmaDeployComponent)
@@ -118,12 +120,6 @@ export const routes: Routes = [
                 path: 'sscma/:step',
                 loadComponent: () => import('./windows/model-deploy/sscma-deploy/sscma-deploy.component').then(m => m.SscmaDeployComponent)
             }
-            // 未来扩展示例：
-            // {
-            //     path: 'chipintelli',
-            //     loadComponent: () => import('./windows/model-deploy/chipintelli-deploy/chipintelli-deploy.component').then(m => m.ChipintelliDeployComponent),
-            //     children: [...]
-            // }
         ]
     },
     {
@@ -145,15 +141,11 @@ export const routes: Routes = [
                 path: 'vision/detection',
                 loadComponent: () => import('./windows/model-train/vision-train/detection-train/detection-train.component').then(m => m.DetectionTrainComponent)
             }
-            // 未来扩展：
-            // {
-            //     path: 'vision/pose',
-            //     loadComponent: () => import('./windows/model-train/vision-train/pose-train/pose-train.component').then(m => m.PoseTrainComponent)
-            // },
-            // {
-            //     path: 'audio',
-            //     loadComponent: () => import('./windows/model-train/audio-train/audio-train.component').then(m => m.AudioTrainComponent)
-            // }
         ]
+    },
+    // Catch-all redirect to dashboard
+    {
+        path: '**',
+        redirectTo: 'dashboard'
     }
 ];

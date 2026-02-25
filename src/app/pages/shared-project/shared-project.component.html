@@ -1,0 +1,133 @@
+<div class="shared-project-container">
+  <!-- Loading State -->
+  @if (loading) {
+    <div class="loading-state">
+      <nz-spin nzSimple nzSize="large" nzTip="Loading shared project..."></nz-spin>
+    </div>
+  }
+
+  <!-- Not Found State -->
+  @if (!loading && notFound) {
+    <div class="error-state">
+      <nz-result
+        nzStatus="404"
+        nzTitle="Project Not Found"
+        nzSubTitle="This shared project does not exist or has been removed.">
+        <div nz-result-extra>
+          <button nz-button nzType="primary" (click)="navigateToDashboard()">
+            Go to Dashboard
+          </button>
+        </div>
+      </nz-result>
+    </div>
+  }
+
+  <!-- Project Content -->
+  @if (!loading && !notFound && project) {
+    <div class="project-content">
+      <!-- Header Card -->
+      <nz-card class="project-header-card">
+        <div class="header-layout">
+          <div class="header-info">
+            <h1 class="project-title">{{ project.name }}</h1>
+            @if (project.description) {
+              <p class="project-description">{{ project.description }}</p>
+            }
+            <div class="project-meta">
+              <nz-tag [nzColor]="getBoardColor(project.boardName)">{{ project.boardName }}</nz-tag>
+              <nz-tag [nzColor]="project.visibility === 'public' ? 'green' : 'orange'">
+                <span nz-icon [nzType]="project.visibility === 'public' ? 'global' : 'lock'" nzTheme="outline"></span>
+                {{ project.visibility }}
+              </nz-tag>
+              <span class="created-time">
+                <span nz-icon nzType="clock-circle" nzTheme="outline"></span>
+                {{ getRelativeTime(project.createdAt) }}
+              </span>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button
+              nz-button
+              nzType="primary"
+              nzSize="large"
+              [nzLoading]="forking"
+              (click)="forkProject()">
+              <span nz-icon nzType="fork" nzTheme="outline"></span>
+              Fork this Project
+            </button>
+          </div>
+        </div>
+
+        <!-- Stats Row -->
+        <nz-divider></nz-divider>
+        <div class="stats-row">
+          <nz-statistic nzTitle="Forks" [nzValue]="project.forkCount" [nzPrefix]="forkIcon"></nz-statistic>
+          <ng-template #forkIcon>
+            <span nz-icon nzType="fork" nzTheme="outline"></span>
+          </ng-template>
+          <nz-statistic nzTitle="Views" [nzValue]="project.viewCount" [nzPrefix]="viewIcon"></nz-statistic>
+          <ng-template #viewIcon>
+            <span nz-icon nzType="eye" nzTheme="outline"></span>
+          </ng-template>
+        </div>
+      </nz-card>
+
+      <!-- Share URL Card -->
+      <nz-card class="share-url-card" nzSize="small">
+        <div class="share-url-row">
+          <span class="share-label">
+            <span nz-icon nzType="link" nzTheme="outline"></span>
+            Share URL
+          </span>
+          <code class="share-url-text">{{ shareUrl }}</code>
+          <button
+            nz-button
+            nzType="text"
+            nzSize="small"
+            nz-tooltip
+            nzTooltipTitle="Copy share URL"
+            (click)="copyShareUrl()">
+            <span nz-icon nzType="copy" nzTheme="outline"></span>
+          </button>
+        </div>
+      </nz-card>
+
+      <!-- Files Card -->
+      @if (project.files && project.files.length > 0) {
+        <nz-card nzTitle="Project Files" class="files-card">
+          <div class="files-layout">
+            <!-- File List -->
+            <div class="file-list">
+              <nz-list nzSize="small">
+                @for (file of project.files; track $index) {
+                  <nz-list-item
+                    class="file-item"
+                    [class.active]="selectedFileIndex === $index"
+                    (click)="selectFile($index)">
+                    <span nz-icon nzType="file-text" nzTheme="outline" class="file-icon"></span>
+                    <span class="file-name">{{ file.name || file.path || 'Untitled' }}</span>
+                  </nz-list-item>
+                }
+              </nz-list>
+            </div>
+
+            <!-- File Content -->
+            <div class="file-content">
+              @if (selectedFile) {
+                <div class="code-header">
+                  <span class="code-filename">{{ selectedFile.name || selectedFile.path }}</span>
+                </div>
+                <pre class="code-viewer"><code>{{ selectedFile.content || '// No content' }}</code></pre>
+              } @else {
+                <div class="no-file-selected">
+                  <span class="empty-text">Select a file to view its content</span>
+                </div>
+              }
+            </div>
+          </div>
+        </nz-card>
+      }
+    </div>
+  }
+</div>

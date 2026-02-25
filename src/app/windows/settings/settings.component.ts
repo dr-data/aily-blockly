@@ -304,22 +304,20 @@ export class SettingsComponent {
 
   async uninstall(board) {
     this.boardOperations[board.name] = { status: 'loading' };
-    const result = await this.settingsService.uninstall(board)
-    if (result === 'success') {
+    const result = await this.settingsService.uninstall(board);
+    if (result?.success) {
       board.installed = false;
-    }
-    else if (result === 'failed') {
+    } else {
       this.boardOperations[board.name] = { status: 'failed' };
     }
   }
 
   async install(board) {
     this.boardOperations[board.name] = { status: 'loading' };
-    const result = await this.settingsService.install(board)
-    if (result === 'success') {
+    const result = await this.settingsService.install(board);
+    if (result?.success) {
       board.installed = true;
-    }
-    else if (result === 'failed') {
+    } else {
       this.boardOperations[board.name] = { status: 'failed' };
     }
   }

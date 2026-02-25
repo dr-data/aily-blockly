@@ -3,8 +3,7 @@ import { NzTreeNodeOptions } from 'ng-zorro-antd/tree';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { NzModalService } from 'ng-zorro-antd/modal';
 import { DeleteDialogComponent } from '../components/delete-dialog/delete-dialog.component';
-import { PlatformService } from '../../../services/platform.service';
-import { ElectronService } from '../../../services/electron.service';
+import { CloudProjectService } from '../../../services/cloud-project.service';
 
 // 文件节点接口
 interface FileNode {
@@ -28,40 +27,24 @@ export class FileService {
     operation: 'copy' | 'cut' | null
   } = { nodes: [], operation: null };
 
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
+
+  /** Cloud project ID, set by the component when in cloud mode. */
+  cloudProjectId: string | null = null;
+
   constructor(
     private message: NzMessageService,
     private modal: NzModalService,
-    private platformService: PlatformService,
-    private electronService: ElectronService
+    private cloudProjectService: CloudProjectService
   ) { }
 
 
   readDir(path: string): NzTreeNodeOptions[] {
-    if (!this.electronService.isElectron) { return []; }
-    const separator = this.platformService.getPlatformSeparator();
-    let entries = window['fs'].readDirSync(path);
-    let result = [];
-    let dirs = [];
-    let files = [];
-    for (const entry of entries) {
-      let path = entry.path + separator + entry.name;
-      let isDir = window['path'].isDir(path)
-      let item: NzTreeNodeOptions = {
-        title: entry.name,
-        key: path,
-        path,
-        isLeaf: !isDir,
-        expanded: false,
-        selectable: true
-      }
-      if (isDir) {
-        dirs.push(item);
-      } else {
-        files.push(item);
-      }
-    }
-    result = dirs.concat(files);
-    return result;
+    // Local filesystem not available in web mode; use cloud file tree instead
+    return [];
   }
 
   readFile(path: string): string {
@@ -126,81 +109,8 @@ export class FileService {
    * 从剪贴板粘贴文件/文件夹
    */
   async pasteFromClipboard(targetNode: FileNode): Promise<{ success: boolean, newFiles?: Array<{ name: string, isLeaf: boolean, path: string }> }> {
-    if (!this.electronService.isElectron) { return { success: false }; }
-    console.log('Paste to:', targetNode.path);
-
-    if (this.clipboard.nodes.length === 0 || !this.clipboard.operation) {
-      this.message.warning('剪贴板为空');
-      return { success: false };
-    }
-
-    // 确保目标是文件夹
-    let targetPath = targetNode.path;
-    if (targetNode.isLeaf) {
-      // 如果是文件，使用其父目录
-      targetPath = window['path'].dirname(targetPath);
-    }
-
-    const newFiles: Array<{ name: string, isLeaf: boolean, path: string }> = [];
-
-    try {
-      const promises = this.clipboard.nodes.map(async (sourceNode) => {
-        const sourcePath = sourceNode.path;
-        const originalFileName = window['path'].basename(sourcePath);
-        let destinationPath: string;
-        let finalFileName: string;
-
-        if (this.clipboard.operation === 'copy') {
-          // 复制操作：生成唯一文件名
-          finalFileName = this.generateUniqueFileName(targetPath, originalFileName, !sourceNode.isLeaf);
-          destinationPath = window['path'].join(targetPath, finalFileName);
-        } else {
-          // 移动操作：检查是否存在同名文件/文件夹
-          finalFileName = originalFileName;
-          destinationPath = window['path'].join(targetPath, finalFileName);
-          if (window['fs'].existsSync(destinationPath)) {
-            throw new Error(`目标位置已存在同名项目: ${originalFileName}`);
-          }
-        }
-
-        if (this.clipboard.operation === 'copy') {
-          // 复制操作
-          if (sourceNode.isLeaf) {
-            // 复制文件
-            const content = window['fs'].readFileSync(sourcePath);
-            window['fs'].writeFileSync(destinationPath, content);
-          } else {
-            // 复制文件夹
-            window['fs'].copySync(sourcePath, destinationPath);
-          }
-        } else if (this.clipboard.operation === 'cut') {
-          // 移动操作
-          window['fs'].renameSync(sourcePath, destinationPath);
-        }
-
-        // 记录新创建的文件/文件夹信息
-        newFiles.push({
-          name: finalFileName,
-          isLeaf: sourceNode.isLeaf,
-          path: destinationPath
-        });
-      });
-
-      await Promise.all(promises);
-
-      // 成功后清空剪贴板（如果是剪切操作）
-      if (this.clipboard.operation === 'cut') {
-        this.clipboard = { nodes: [], operation: null };
-      }
-
-      this.message.success(`成功${this.clipboard.operation === 'copy' ? '复制' : '移动'} ${this.clipboard.nodes.length} 个项目`);
-      return { success: true, newFiles };
-
-    } catch (error) {
-      console.error('粘贴操作失败:', error);
-      this.message.error(`粘贴失败: ${error.message}`);
-      return { success: false };
-    }
+    // Filesystem paste not available in web mode
+    return { success: false };
   }
 
   /**
@@ -287,8 +197,8 @@ export class FileService {
    * 删除文件/文件夹
    */
   deleteNodes(nodes: FileNode[], onSuccess?: (deletedPaths: string[]) => void): void {
-    if (!this.electronService.isElectron) { return; }
-    console.log('Delete:', nodes.map(n => n.path));
+    // Filesystem delete not available in web mode
+    return;
 
     const fileCount = nodes.filter(n => n.isLeaf).length;
     const folderCount = nodes.filter(n => !n.isLeaf).length;
@@ -438,7 +348,7 @@ export class FileService {
    * 创建文件（内联编辑版本）
    */
   createFileInline(parentPath: string, fileName: string): { success: boolean, error?: string, filePath?: string } {
-    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
+    if (true) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(fileName);
       if (!validation.valid) {
@@ -464,7 +374,7 @@ export class FileService {
    * 创建文件夹（内联编辑版本）
    */
   createFolderInline(parentPath: string, folderName: string): { success: boolean, error?: string, folderPath?: string } {
-    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
+    if (true) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(folderName);
       if (!validation.valid) {
@@ -490,7 +400,7 @@ export class FileService {
    * 重命名文件/文件夹（内联编辑版本）
    */
   renameNodeInline(oldPath: string, newName: string): { success: boolean, error?: string, newPath?: string } {
-    if (!this.electronService.isElectron) { return { success: false, error: 'Desktop-only feature' }; }
+    if (true) { return { success: false, error: 'Desktop-only feature' }; }
     try {
       const validation = this.validateFileName(newName);
       if (!validation.valid) {
@@ -573,7 +483,7 @@ export class FileService {
    * 在资源管理器中显示
    */
   revealInExplorer(node: FileNode): void {
-    if (!this.electronService.isElectron) { return; }
+    if (true) { return; }
     console.log('Reveal in explorer:', node.path);
 
     try {
@@ -625,7 +535,7 @@ export class FileService {
    * 在终端中打开
    */
   openInTerminal(node: FileNode): void {
-    if (!this.electronService.isElectron) { return; }
+    if (true) { return; }
     console.log('Open in terminal:', node.path);
 
     // 确定要在终端中打开的目录

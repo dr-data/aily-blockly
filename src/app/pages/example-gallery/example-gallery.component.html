@@ -1,0 +1,162 @@
+<div class="gallery-container">
+  <nz-page-header nzTitle="Example Gallery" nzSubtitle="Browse and clone example projects to get started">
+    <nz-page-header-extra>
+      <button nz-button (click)="navigateBack()">
+        <span nz-icon nzType="arrow-left" nzTheme="outline"></span>
+        Back to Dashboard
+      </button>
+    </nz-page-header-extra>
+  </nz-page-header>
+
+  <!-- Featured Section -->
+  @if (featuredExamples.length > 0) {
+    <section class="featured-section">
+      <h3 class="section-title">
+        <span nz-icon nzType="star" nzTheme="fill" class="star-icon"></span>
+        Featured
+      </h3>
+      <div class="featured-grid">
+        @for (example of featuredExamples; track example.id) {
+          <nz-card class="example-card featured-card" [nzHoverable]="true">
+            <div class="card-body">
+              <div class="card-thumbnail">
+                @if (example.thumbnailUrl) {
+                  <img [src]="example.thumbnailUrl" [alt]="example.name" class="thumbnail-img" />
+                } @else {
+                  <div class="thumbnail-placeholder">
+                    <span nz-icon nzType="experiment" nzTheme="outline"></span>
+                  </div>
+                }
+              </div>
+              <div class="card-content">
+                <h4 class="example-name">{{ example.name }}</h4>
+                @if (example.description) {
+                  <p class="example-desc">{{ example.description }}</p>
+                }
+                <div class="card-tags">
+                  <nz-tag [nzColor]="getBoardColor(example.boardName)">{{ example.boardName }}</nz-tag>
+                  @if (example.difficulty) {
+                    <nz-tag [nzColor]="getDifficultyColor(example.difficulty)">{{ example.difficulty }}</nz-tag>
+                  }
+                  @if (example.category) {
+                    <nz-tag>{{ example.category }}</nz-tag>
+                  }
+                </div>
+              </div>
+              <div class="card-actions">
+                <button
+                  nz-button
+                  nzType="primary"
+                  nzSize="small"
+                  [nzLoading]="cloning"
+                  (click)="cloneExample(example, $event)">
+                  <span nz-icon nzType="copy" nzTheme="outline"></span>
+                  Clone
+                </button>
+              </div>
+            </div>
+          </nz-card>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Filters -->
+  <section class="filter-section">
+    <nz-tabset (nzSelectedIndexChange)="onBoardTabChange($event)" [nzSelectedIndex]="selectedBoardIndex">
+      @for (board of boards; track board) {
+        <nz-tab [nzTitle]="board"></nz-tab>
+      }
+    </nz-tabset>
+
+    <div class="filter-row">
+      <nz-input-group [nzPrefix]="searchIcon" class="search-input">
+        <input
+          nz-input
+          placeholder="Search examples..."
+          [(ngModel)]="searchText" />
+      </nz-input-group>
+      <ng-template #searchIcon>
+        <span nz-icon nzType="search" nzTheme="outline"></span>
+      </ng-template>
+
+      <nz-select
+        class="difficulty-select"
+        [(ngModel)]="selectedDifficulty"
+        nzPlaceHolder="Difficulty"
+        nzAllowClear
+        (ngModelChange)="onDifficultyChange($event || 'All')">
+        @for (diff of difficulties; track diff) {
+          <nz-option [nzValue]="diff" [nzLabel]="diff"></nz-option>
+        }
+      </nz-select>
+    </div>
+  </section>
+
+  <!-- Examples Grid -->
+  <section class="examples-section">
+    <nz-spin [nzSpinning]="loading" nzTip="Loading examples...">
+      @if (!loading && filteredExamples.length === 0) {
+        <div class="empty-state">
+          <nz-empty
+            nzNotFoundImage="simple"
+            [nzNotFoundContent]="emptyContent">
+          </nz-empty>
+          <ng-template #emptyContent>
+            @if (searchText) {
+              <span class="empty-text">No examples match "{{ searchText }}"</span>
+            } @else {
+              <span class="empty-text">No examples available for this filter</span>
+            }
+          </ng-template>
+        </div>
+      }
+
+      @if (!loading && filteredExamples.length > 0) {
+        <div class="example-grid">
+          @for (example of filteredExamples; track example.id) {
+            <nz-card class="example-card" [nzHoverable]="true">
+              <div class="card-body">
+                <div class="card-thumbnail">
+                  @if (example.thumbnailUrl) {
+                    <img [src]="example.thumbnailUrl" [alt]="example.name" class="thumbnail-img" />
+                  } @else {
+                    <div class="thumbnail-placeholder">
+                      <span nz-icon nzType="experiment" nzTheme="outline"></span>
+                    </div>
+                  }
+                </div>
+                <div class="card-content">
+                  <h4 class="example-name">{{ example.name }}</h4>
+                  @if (example.description) {
+                    <p class="example-desc">{{ example.description }}</p>
+                  }
+                  <div class="card-tags">
+                    <nz-tag [nzColor]="getBoardColor(example.boardName)">{{ example.boardName }}</nz-tag>
+                    @if (example.difficulty) {
+                      <nz-tag [nzColor]="getDifficultyColor(example.difficulty)">{{ example.difficulty }}</nz-tag>
+                    }
+                    @if (example.category) {
+                      <nz-tag>{{ example.category }}</nz-tag>
+                    }
+                  </div>
+                </div>
+                <div class="card-actions">
+                  <button
+                    nz-button
+                    nzType="primary"
+                    nzSize="small"
+                    [nzLoading]="cloning"
+                    (click)="cloneExample(example, $event)">
+                    <span nz-icon nzType="copy" nzTheme="outline"></span>
+                    Clone
+                  </button>
+                </div>
+              </div>
+            </nz-card>
+          }
+        </div>
+      }
+    </nz-spin>
+  </section>
+</div>

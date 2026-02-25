@@ -7,21 +7,102 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Project {
-  id          String   @id @default(uuid())
-  name        String
-  nickname    String?
-  boardName   String   @map("board_name")
-  devMode     String?  @map("dev_mode")
-  framework   String?
-  packageJson Json?    @map("package_json")
-  storageKey  String   @map("storage_key")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+// ─── Enums ───────────────────────────────────────────────────────────
 
+enum CompilationStatus {
+  QUEUED
+  STARTED
+  COMPILING
+  UPLOADING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SessionType {
+  ANONYMOUS
+  AUTHENTICATED
+}
+
+enum ProjectVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+enum VersionTrigger {
+  AUTO_SAVE
+  MANUAL
+  PRE_COMPILE
+}
+
+// ─── Models ──────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  nickname  String?
+  avatarUrl String?  @map("avatar_url")
+  provider  String? // github, wechat, email
+  providerId String? @map("provider_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  sessions    Session[]
+  projects    Project[]
+  preferences UserPreferences?
+  quota       UsageQuota?
+
+  @@unique([provider, providerId])
+  @@map("users")
+}
+
+model Session {
+  id           String      @id @default(uuid())
+  userId       String?     @map("user_id")
+  anonId       String      @unique @map("anon_id")
+  type         SessionType @default(ANONYMOUS)
+  lastActiveAt DateTime    @default(now()) @map("last_active_at")
+  expiresAt    DateTime    @map("expires_at")
+  ipAddress    String?     @map("ip_address")
+  userAgent    String?     @map("user_agent")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([anonId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Project {
+  id           String            @id @default(uuid())
+  userId       String            @map("user_id")
+  name         String
+  nickname     String?
+  boardName    String            @map("board_name")
+  devMode      String?           @map("dev_mode")
+  framework    String?
+  packageJson  Json?             @map("package_json")
+  storageKey   String            @map("storage_key")
+  shortId      String?           @unique @map("short_id")
+  visibility   ProjectVisibility @default(PRIVATE)
+  description  String?
+  forkedFromId String?           @map("forked_from_id")
+  forkCount    Int               @default(0) @map("fork_count")
+  viewCount    Int               @default(0) @map("view_count")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
   files           ProjectFile[]
   compilationJobs CompilationJob[]
+  versions        ProjectVersion[]
+  examples        Example[]
+  forkedFrom      Project?         @relation("ProjectForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
+  forks           Project[]        @relation("ProjectForks")
 
+  @@index([userId])
   @@map("projects")
 }
 
@@ -50,6 +131,8 @@ model CompilationJob {
   outputKey String?           @map("output_key")
   log       String?           @db.Text
   error     String?           @db.Text
+  queueName String?           @map("queue_name")
+  workerId  String?           @map("worker_id")
   startedAt DateTime?         @map("started_at")
   endedAt   DateTime?         @map("ended_at")
   createdAt DateTime          @default(now()) @map("created_at")
@@ -59,8 +142,47 @@ model CompilationJob {
   @@map("compilation_jobs")
 }
 
+model ProjectVersion {
+  id          String         @id @default(uuid())
+  projectId   String         @map("project_id")
+  version     Int            @default(autoincrement())
+  label       String?
+  trigger     VersionTrigger @default(AUTO_SAVE)
+  snapshotKey String         @map("snapshot_key")
+  size        Int            @default(0)
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("project_versions")
+}
+
+model Example {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  name         String
+  description  String?
+  boardName    String   @map("board_name")
+  category     String?
+  difficulty   String?  @default("beginner")
+  thumbnailUrl String?  @map("thumbnail_url")
+  projectId    String   @map("project_id")
+  sortOrder    Int      @default(0) @map("sort_order")
+  featured     Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@index([boardName])
+  @@index([category])
+  @@map("examples")
+}
+
 model UserPreferences {
   id              String   @id @default(uuid())
+  userId          String?  @unique @map("user_id")
   theme           String   @default("light")
   locale          String   @default("en")
   blocklyRenderer String   @default("zelos") @map("blockly_renderer")
@@ -69,15 +191,22 @@ model UserPreferences {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@map("user_preferences")
 }
 
-enum CompilationStatus {
-  QUEUED
-  STARTED
-  COMPILING
-  UPLOADING
-  COMPLETED
-  FAILED
-  CANCELLED
+model UsageQuota {
+  id               String   @id @default(uuid())
+  userId           String   @unique @map("user_id")
+  compilesUsed     Int      @default(0) @map("compiles_used")
+  compilesResetAt  DateTime @default(now()) @map("compiles_reset_at")
+  projectCount     Int      @default(0) @map("project_count")
+  storageUsedBytes BigInt   @default(0) @map("storage_used_bytes")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("usage_quotas")
 }

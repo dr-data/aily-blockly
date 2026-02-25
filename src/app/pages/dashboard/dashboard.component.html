@@ -1,0 +1,91 @@
+<div class="dashboard-container">
+  <nz-page-header nzTitle="My Projects" nzSubtitle="Manage your Aily Blockly projects">
+    <nz-page-header-extra>
+      <button nz-button nzType="primary" (click)="createNewProject()">
+        <span nz-icon nzType="plus" nzTheme="outline"></span>
+        New Project
+      </button>
+    </nz-page-header-extra>
+  </nz-page-header>
+
+  <div class="dashboard-content">
+    <nz-spin [nzSpinning]="loading" nzTip="Loading projects...">
+      <!-- Empty state -->
+      @if (!loading && projects.length === 0) {
+        <div class="empty-state">
+          <nz-empty
+            nzNotFoundImage="simple"
+            [nzNotFoundContent]="emptyContent"
+            [nzNotFoundFooter]="emptyFooter">
+          </nz-empty>
+          <ng-template #emptyContent>
+            <span class="empty-text">No projects yet. Create your first project to get started.</span>
+          </ng-template>
+          <ng-template #emptyFooter>
+            <button nz-button nzType="primary" (click)="createNewProject()">
+              <span nz-icon nzType="plus" nzTheme="outline"></span>
+              Create Project
+            </button>
+          </ng-template>
+        </div>
+      }
+
+      <!-- Project grid -->
+      @if (!loading && projects.length > 0) {
+        <div class="project-grid">
+          @for (project of projects; track project.id) {
+            <nz-card
+              class="project-card"
+              [nzHoverable]="true"
+              (click)="openProject(project)"
+              [nzActions]="[actionMenu]">
+              <div class="card-body">
+                <div class="card-header">
+                  <div class="project-icon">
+                    <span nz-icon [nzType]="getDevModeIcon(project.devMode)" nzTheme="outline"></span>
+                  </div>
+                  <div class="project-info">
+                    <h3 class="project-name" nz-tooltip [nzTooltipTitle]="project.name">
+                      {{ project.name }}
+                    </h3>
+                    @if (project.description) {
+                      <p class="project-desc">{{ project.description }}</p>
+                    }
+                  </div>
+                </div>
+
+                <div class="card-meta">
+                  <nz-tag [nzColor]="getBoardColor(project.boardName)">
+                    {{ project.boardName }}
+                  </nz-tag>
+                  <nz-tag>
+                    {{ getDevModeLabel(project.devMode) }}
+                  </nz-tag>
+                </div>
+
+                <div class="card-footer">
+                  <span class="updated-time" nz-tooltip [nzTooltipTitle]="project.updatedAt">
+                    <span nz-icon nzType="clock-circle" nzTheme="outline"></span>
+                    {{ getRelativeTime(project.updatedAt) }}
+                  </span>
+                </div>
+              </div>
+
+              <ng-template #actionMenu>
+                <span
+                  nz-icon
+                  nzType="delete"
+                  nzTheme="outline"
+                  nz-tooltip
+                  nzTooltipTitle="Delete project"
+                  class="action-delete"
+                  (click)="deleteProject(project, $event)">
+                </span>
+              </ng-template>
+            </nz-card>
+          }
+        </div>
+      }
+    </nz-spin>
+  </div>
+</div>

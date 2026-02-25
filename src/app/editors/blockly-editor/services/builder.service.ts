@@ -13,8 +13,10 @@ import { arduinoGenerator } from '../components/blockly/generators/arduino/ardui
 import { BlocklyService as BlocklyService } from './blockly.service';
 
 import { PlatformService } from "../../../services/platform.service";
-import { ElectronService } from '../../../services/electron.service';
 import { WorkflowService, ProcessState } from '../../../services/workflow.service';
+import { HttpClient } from '@angular/common/http';
+import { WsCompileService } from '../../../services/ws-compile.service';
+import { CloudProjectService } from '../../../services/cloud-project.service';
 
 @Injectable()
 export class _BuilderService {
@@ -31,7 +33,9 @@ export class _BuilderService {
     private projectService: ProjectService,
     private blocklyService: BlocklyService,
     private platformService: PlatformService,
-    private electronService: ElectronService
+    private httpClient: HttpClient,
+    private wsCompileService: WsCompileService,
+    private cloudProjectService: CloudProjectService
   ) { }
 
   // buildInProgress = false;
@@ -67,23 +71,19 @@ export class _BuilderService {
       return;
     }
 
-    if (!this.electronService.isElectron) {
-      console.log('_BuilderService: 非 Electron 环境，跳过初始化');
-      this.initialized = true;
-      return;
-    }
-
+    console.log('_BuilderService: Web mode, using cloud compile');
     this.initialized = true;
+    // Register cloud compile action listeners
     this.actionService.listen('compile-begin', async (action) => {
       try {
-        const result = await this.build();
+        const result = await this.cloudBuild();
         return { success: true, result };
       } catch (msg) {
         return { success: false, result: msg };
       }
     }, 'builder-compile-begin');
     this.actionService.listen('compile-cancel', (action) => {
-      this.cancel();
+      console.warn('Cloud compile cancel not implemented');
     }, 'builder-compile-cancel');
     this.actionService.listen('compile-reset', async (action) => {
       this.passed = false;
@@ -126,8 +126,8 @@ export class _BuilderService {
       }
 
       // 删除temp目录下的preprocess.json文件，并在后台运行预处理
-      const tempPath = this.electronService.pathJoin(this.projectService.currentProjectPath, '.temp');
-      const preprocessCachePath = this.electronService.pathJoin(tempPath, 'preprocess.json');
+      const tempPath = this.pathJoinHelper(this.projectService.currentProjectPath, '.temp');
+      const preprocessCachePath = this.pathJoinHelper(tempPath, 'preprocess.json');
 
       console.log('检测到依赖变化，准备重新预处理');
 
@@ -208,18 +208,18 @@ export class _BuilderService {
           za7Path: this.platformService.za7,
           ailyBuilderPath,
           devmode: this.configService.data.devmode || false,
-          partitionFilePath: this.electronService.pathJoin(currentProjectPath, 'partitions.csv')
+          partitionFilePath: this.pathJoinHelper(currentProjectPath, 'partitions.csv')
         };
 
         // 写入配置文件
-        const configFilePath = this.electronService.pathJoin(tempPath, 'build-config.json');
+        const configFilePath = this.pathJoinHelper(tempPath, 'build-config.json');
         if (!window['path'].isExists(tempPath)) {
           await this.crossPlatformCmdService.createDirectory(tempPath, true);
         }
         await window['fs'].writeFileSync(configFilePath, JSON.stringify(buildConfig, null, 2));
 
         // 运行预处理脚本（后台运行）
-        const preprocessScriptPath = this.electronService.pathJoin(window['path'].getAilyChildPath(), 'scripts', 'preprocess.js');
+        const preprocessScriptPath = this.pathJoinHelper(window['path'].getAilyChildPath(), 'scripts', 'preprocess.js');
         const preprocessCommand = `node "${preprocessScriptPath}" "${configFilePath}"`;
 
         console.log('开始后台运行预处理脚本');
@@ -430,7 +430,7 @@ export class _BuilderService {
    * 运行预编译脚本（同步等待完成）
    */
   private async runPreprocess(): Promise<void> {
-    if (!this.electronService.isElectron) { return; }
+    if (!false /* web mode */) { return; }
     const currentProjectPath = this.projectService.currentProjectPath;
     const ailyBuilderPath = window['path'].getAilyBuilderPath();
     const boardModule = await this.projectService.getBoardModule();
@@ -458,7 +458,7 @@ export class _BuilderService {
       throw new Error(errorMsg);
     }
 
-    const tempPath = this.electronService.pathJoin(currentProjectPath, '.temp');
+    const tempPath = this.pathJoinHelper(currentProjectPath, '.temp');
     
     // 生成代码
     const code = arduinoGenerator.workspaceToCode(this.blocklyService.workspace);
@@ -473,18 +473,18 @@ export class _BuilderService {
       za7Path: this.platformService.za7,
       ailyBuilderPath,
       devmode: this.configService.data.devmode || false,
-      partitionFilePath: this.electronService.pathJoin(currentProjectPath, 'partitions.csv')
+      partitionFilePath: this.pathJoinHelper(currentProjectPath, 'partitions.csv')
     };
 
     // 写入配置文件
-    const configFilePath = this.electronService.pathJoin(tempPath, 'build-config.json');
+    const configFilePath = this.pathJoinHelper(tempPath, 'build-config.json');
     if (!window['path'].isExists(tempPath)) {
       await this.crossPlatformCmdService.createDirectory(tempPath, true);
     }
     await window['fs'].writeFileSync(configFilePath, JSON.stringify(buildConfig, null, 2));
 
     // 运行预处理脚本（同步等待完成）
-    const preprocessScriptPath = this.electronService.pathJoin(window['path'].getAilyChildPath(), 'scripts', 'preprocess.js');
+    const preprocessScriptPath = this.pathJoinHelper(window['path'].getAilyChildPath(), 'scripts', 'preprocess.js');
     const preprocessCommand = `node "${preprocessScriptPath}" "${configFilePath}"`;
 
     console.log('开始同步运行预处理脚本');
@@ -614,7 +614,7 @@ export class _BuilderService {
 
 
   async build(): Promise<ActionState> {
-    if (!this.electronService.isElectron) {
+    if (!false /* web mode */) {
       return Promise.reject({ state: 'error', text: 'Desktop-only feature' });
     }
     if (!this.workflowService.startBuild()) {
@@ -646,8 +646,8 @@ export class _BuilderService {
         this.streamId = null; // 初始化为 null
         this.buildStartTime = Date.now(); // 记录编译开始时间
 
-        const tempPath = this.electronService.pathJoin(this.currentProjectPath, '.temp');
-        const preprocessCachePath = this.electronService.pathJoin(tempPath, 'preprocess.json');
+        const tempPath = this.pathJoinHelper(this.currentProjectPath, '.temp');
+        const preprocessCachePath = this.pathJoinHelper(tempPath, 'preprocess.json');
 
         // 1. 检查是否有预编译程序正在运行，等待其完成
         if (this.preprocessProcess) {
@@ -833,7 +833,7 @@ export class _BuilderService {
           
           const boardModule = await this.projectService.getBoardModule();
           const boardName = boardModule.replace('@aily-project/board-', '');
-          const configFilePath = this.electronService.pathJoin(tempPath, 'build-config.json');
+          const configFilePath = this.pathJoinHelper(tempPath, 'build-config.json');
 
           // 更新配置文件中的 code（compile.js 会负责写入 sketch 文件）
           let buildConfig: any = {};
@@ -844,7 +844,7 @@ export class _BuilderService {
           window['fs'].writeFileSync(configFilePath, JSON.stringify(buildConfig, null, 2));
 
           // 运行编译脚本
-          const compileScriptPath = this.electronService.pathJoin(window['path'].getAilyChildPath(), 'scripts', 'compile.js');
+          const compileScriptPath = this.pathJoinHelper(window['path'].getAilyChildPath(), 'scripts', 'compile.js');
           compileCommand = `node "${compileScriptPath}" "${configFilePath}"`;
 
           completeTitle = `编译完成`;
@@ -1040,7 +1040,7 @@ export class _BuilderService {
                 this.passed = true;
                 
                 // 保存编译元数据（不阻塞）
-                this.electronService.calculateHash(this.lastCode).then(codeHash => {
+                this.calculateHashWeb(this.lastCode).then(codeHash => {
                   this.saveBuildInfo('success', buildDuration, codeHash);
                 });
                 
@@ -1055,7 +1055,7 @@ export class _BuilderService {
                 this.passed = false;
                 
                 // 记录编译失败状态（不阻塞）
-                this.electronService.calculateHash(this.lastCode).then(codeHash => {
+                this.calculateHashWeb(this.lastCode).then(codeHash => {
                   this.saveBuildInfo('failed', buildDuration, codeHash);
                 });
                 
@@ -1074,7 +1074,7 @@ export class _BuilderService {
                 this.passed = false;
                 
                 // 记录编译取消状态（不阻塞）
-                this.electronService.calculateHash(this.lastCode).then(codeHash => {
+                this.calculateHashWeb(this.lastCode).then(codeHash => {
                   this.saveBuildInfo('cancelled', buildDuration, codeHash);
                 });
                 
@@ -1435,4 +1435,118 @@ export class _BuilderService {
   // getOutputFilePath(): string {
   //   return this.outputFilePath;
   // }
+
+  /**
+   * Cloud-based build: sends the generated code to the backend compile API
+   * and subscribes to WebSocket progress updates.
+   */
+  /** Simple path join helper for web mode */
+  private pathJoinHelper(...segments: string[]): string {
+    return segments.join('/');
+  }
+
+  /** Web-compatible hash calculation using SubtleCrypto */
+  private async calculateHashWeb(data: string): Promise<string> {
+    const encoder = new TextEncoder();
+    const dataBuffer = encoder.encode(data);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', dataBuffer);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async cloudBuild(): Promise<any> {
+    const projectId = this.cloudProjectService.currentProject?.id;
+    if (!projectId) {
+      this.noticeService.update({
+        title: '编译失败',
+        text: '未找到当前项目',
+        state: 'error',
+        setTimeout: 5000
+      });
+      return Promise.reject({ state: 'error', text: '未找到当前项目' });
+    }
+
+    // Generate code from Blockly workspace
+    let code = '';
+    try {
+      if (this.blocklyService.workspace) {
+        code = arduinoGenerator.workspaceToCode(this.blocklyService.workspace);
+      }
+    } catch (e) {
+      console.error('Code generation failed:', e);
+    }
+
+    if (!code) {
+      this.noticeService.update({
+        title: '编译失败',
+        text: '没有可编译的代码',
+        state: 'error',
+        setTimeout: 5000
+      });
+      return Promise.reject({ state: 'error', text: '没有可编译的代码' });
+    }
+
+    this.noticeService.update({
+      title: '编译准备中',
+      text: '正在提交到云端编译...',
+      state: 'doing',
+      progress: 0,
+      setTimeout: 0
+    });
+
+    return new Promise<any>((resolve, reject) => {
+      // Submit compile job to backend
+      this.httpClient.post<{ jobId: string }>('/api/compile', {
+        projectId,
+        code,
+        boardName: this.cloudProjectService.currentProject?.boardName
+      }).subscribe({
+        next: (response) => {
+          const jobId = response.jobId;
+          console.log('Cloud compile job submitted:', jobId);
+
+          // Subscribe to WebSocket compile progress
+          this.wsCompileService.subscribe(jobId);
+
+          this.wsCompileService.onOutput(jobId).subscribe((output) => {
+            if (output.type === 'stdout') {
+              this.logService.update({ detail: output.data, state: 'doing' });
+            }
+          });
+
+          this.wsCompileService.onComplete(jobId).subscribe((result) => {
+            if (result.success) {
+              this.noticeService.update({
+                title: '编译完成',
+                text: `编译完成 (耗时: ${(result.duration / 1000).toFixed(2)}s)`,
+                state: 'done',
+                setTimeout: 600000
+              });
+              this.passed = true;
+              resolve({ state: 'done', text: '编译完成', binaryUrl: result.binaryUrl });
+            } else {
+              this.noticeService.update({
+                title: '编译失败',
+                text: result.error || '编译失败',
+                state: 'error',
+                setTimeout: 600000
+              });
+              this.passed = false;
+              reject({ state: 'error', text: result.error || '编译失败' });
+            }
+          });
+        },
+        error: (error) => {
+          console.error('Cloud compile submission failed:', error);
+          this.noticeService.update({
+            title: '编译失败',
+            text: '提交编译任务失败',
+            state: 'error',
+            setTimeout: 5000
+          });
+          reject({ state: 'error', text: '提交编译任务失败' });
+        }
+      });
+    });
+  }
 }

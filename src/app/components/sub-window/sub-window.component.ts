@@ -1,7 +1,6 @@
 import { Component, Input, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
 import { PlatformService } from '../../services/platform.service';
-import { ElectronService } from '../../services/electron.service';
 
 @Component({
   selector: 'app-sub-window',
@@ -15,21 +14,19 @@ export class SubWindowComponent implements OnDestroy {
 
   currentUrl;
   isMacFullScreen = false;
-  private unsubscribeFullScreenChanged?: () => void;
-  private unsubscribeMaximizeChanged?: () => void;
+  private fullscreenHandler?: () => void;
 
   get isMac() {
     return this.platformService.isMac();
   }
 
   get isWindowFullScreen() {
-    return this.electronService.isWindowFullScreen();
+    return !!document.fullscreenElement;
   }
 
   constructor(
     private router: Router,
     private platformService: PlatformService,
-    private electronService: ElectronService,
     private cd: ChangeDetectorRef,
   ) {}
 
@@ -38,36 +35,19 @@ export class SubWindowComponent implements OnDestroy {
   }
 
   ngAfterViewInit() {
-    if (this.electronService.isElectron) {
-      // 监听窗口全屏状态变化
-      this.unsubscribeFullScreenChanged = this.electronService.onWindowFullScreenChanged((isFullScreen: boolean) => {
-        this.isMacFullScreen = isFullScreen;
-        // 使用 setTimeout 将变更检测推迟到下一个变更检测周期，避免 ExpressionChangedAfterItHasBeenCheckedError
-        setTimeout(() => {
-          this.cd.detectChanges();
-        }, 0);
-      });
-
-      // 监听窗口最大化状态变化（用于更新图标）
-      this.unsubscribeMaximizeChanged = this.electronService.onWindowMaximizeChanged((isMaximized: boolean) => {
-        // 使用 setTimeout 将变更检测推迟到下一个变更检测周期，避免 ExpressionChangedAfterItHasBeenCheckedError
-        setTimeout(() => {
-          this.cd.detectChanges();
-        }, 0);
-      });
-    }
+    // Listen for fullscreen changes via browser API
+    this.fullscreenHandler = () => {
+      this.isMacFullScreen = !!document.fullscreenElement;
+      setTimeout(() => {
+        this.cd.detectChanges();
+      }, 0);
+    };
+    document.addEventListener('fullscreenchange', this.fullscreenHandler);
   }
 
   ngOnDestroy() {
-    if (this.electronService.isElectron) {
-      // 取消窗口全屏状态变化监听
-      if (this.unsubscribeFullScreenChanged) {
-        this.unsubscribeFullScreenChanged();
-      }
-      // 取消窗口最大化状态变化监听
-      if (this.unsubscribeMaximizeChanged) {
-        this.unsubscribeMaximizeChanged();
-      }
+    if (this.fullscreenHandler) {
+      document.removeEventListener('fullscreenchange', this.fullscreenHandler);
     }
   }
 

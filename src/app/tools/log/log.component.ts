@@ -6,7 +6,6 @@ import { AnsiPipe } from './ansi.pipe';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { UiService } from '../../services/ui.service';
 import { ProjectService } from '../../services/project.service';
-import { ElectronService } from '../../services/electron.service';
 import { stripAnsi } from 'fancy-ansi';
 import { Subscription } from 'rxjs';
 
@@ -46,7 +45,6 @@ export class LogComponent implements OnInit, AfterViewInit, OnDestroy {
     private message: NzMessageService,
     private uiService: UiService,
     private projectService: ProjectService,
-    private electronService: ElectronService,
     private cdr: ChangeDetectorRef
   ) {
     // 当虚拟行元素变化时，动态测量每个元素的实际高度
@@ -182,44 +180,31 @@ export class LogComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    if (!window['ipcRenderer']) {
-      this.message.warning('导出功能在Web模式下不可用');
-      return;
-    }
-
-    // 弹出保存对话框
-    const folderPath = await window['ipcRenderer'].invoke('select-folder-saveAs', {
-      title: '导出日志数据',
-      path: this.projectService.currentProjectPath,
-      suggestedName: 'log_' + new Date().toLocaleString('zh-CN', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      }).replace(/[/,:]/g, '_').replace(/\s/g, '_') + '.txt',
-      filters: [
-        { name: '文本文件', extensions: ['txt'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
-    });
-
-    if (!folderPath) {
-      return;
-    }
-
-    // 准备要写入的内容
+    // Build file content
     let fileContent = '';
-
     for (const item of this.logService.list) {
       const timeString = new Date(item.timestamp).toLocaleTimeString();
       fileContent += `[${timeString}] ${item.detail || ''}\n`;
     }
 
-    // 写入文件
-    this.electronService.writeFile(folderPath, fileContent);
-    this.message.success('日志数据已成功导出到' + folderPath);
+    // Download via Blob in web mode
+    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'log_' + new Date().toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).replace(/[/,:]/g, '_').replace(/\s/g, '_') + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    this.message.success('日志数据已成功导出');
   }
 
 }

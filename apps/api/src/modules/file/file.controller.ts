@@ -5,6 +5,7 @@ import {
   Delete,
   Param,
   Body,
+  Request,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { FileService } from './file.service';
@@ -16,14 +17,14 @@ export class FileController {
 
   @Get()
   @ApiOperation({ summary: 'List all files in a project' })
-  listFiles(@Param('projectId') projectId: string) {
-    return this.fileService.listFiles(projectId);
+  listFiles(@Param('projectId') projectId: string, @Request() req: any) {
+    return this.fileService.listFiles(projectId, req.user.userId);
   }
 
   @Get('tree')
   @ApiOperation({ summary: 'Get file tree structure' })
-  getFileTree(@Param('projectId') projectId: string) {
-    return this.fileService.getFileTree(projectId);
+  getFileTree(@Param('projectId') projectId: string, @Request() req: any) {
+    return this.fileService.getFileTree(projectId, req.user.userId);
   }
 
   @Get('*path')
@@ -31,8 +32,9 @@ export class FileController {
   getFile(
     @Param('projectId') projectId: string,
     @Param('path') filePath: string,
+    @Request() req: any,
   ) {
-    return this.fileService.getFile(projectId, filePath);
+    return this.fileService.getFile(projectId, filePath, req.user.userId);
   }
 
   @Put('*path')
@@ -41,8 +43,9 @@ export class FileController {
     @Param('projectId') projectId: string,
     @Param('path') filePath: string,
     @Body() body: { content: string },
+    @Request() req: any,
   ) {
-    return this.fileService.putFile(projectId, filePath, body.content);
+    return this.fileService.putFile(projectId, filePath, body.content, req.user.userId);
   }
 
   @Delete('*path')
@@ -50,7 +53,8 @@ export class FileController {
   deleteFile(
     @Param('projectId') projectId: string,
     @Param('path') filePath: string,
+    @Request() req: any,
   ) {
-    return this.fileService.deleteFile(projectId, filePath);
+    return this.fileService.deleteFile(projectId, filePath, req.user.userId);
   }
 }

@@ -89,7 +89,106 @@ services:
     volumes:
       - ../apps/api/src:/app/src
 
+  # Board-specific compile workers
+  # Each worker listens on its own BullMQ queue for isolation and scaling
+
+  arduino-worker:
+    build:
+      context: compile
+      dockerfile: Dockerfile.arduino
+    container_name: aily-arduino-worker
+    entrypoint: []
+    command: >
+      sh -c "echo 'Arduino compile worker ready' && tail -f /dev/null"
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: compile-arduino
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - compile_output:/build/output
+    profiles:
+      - workers
+
+  esp32-worker:
+    build:
+      context: compile
+      dockerfile: Dockerfile.esp32
+    container_name: aily-esp32-worker
+    entrypoint: []
+    command: >
+      sh -c "echo 'ESP32 compile worker ready' && tail -f /dev/null"
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: compile-esp32
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - compile_output:/build/output
+    profiles:
+      - workers
+
+  stm32-worker:
+    build:
+      context: compile
+      dockerfile: Dockerfile.stm32
+    container_name: aily-stm32-worker
+    entrypoint: []
+    command: >
+      sh -c "echo 'STM32 compile worker ready' && tail -f /dev/null"
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: compile-arduino
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - compile_output:/build/output
+    profiles:
+      - workers
+
+  nrf5-worker:
+    build:
+      context: compile
+      dockerfile: Dockerfile.nrf5
+    container_name: aily-nrf5-worker
+    entrypoint: []
+    command: >
+      sh -c "echo 'NRF5 compile worker ready' && tail -f /dev/null"
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: compile-arduino
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - compile_output:/build/output
+    profiles:
+      - workers
+
+  microbit-worker:
+    build:
+      context: compile
+      dockerfile: Dockerfile.microbit
+    container_name: aily-microbit-worker
+    entrypoint: []
+    command: >
+      sh -c "echo 'micro:bit compile worker ready' && tail -f /dev/null"
+    environment:
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: compile-microbit
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - compile_output:/build/output
+    profiles:
+      - workers
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
+  compile_output:

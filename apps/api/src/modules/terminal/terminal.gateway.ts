@@ -18,7 +18,8 @@ interface PtySession {
 @WebSocketGateway({
   namespace: '/ws/terminal',
   cors: {
-    origin: '*',
+    origin: process.env['CORS_ORIGINS']?.split(',') || ['http://localhost:4200'],
+    credentials: true,
   },
 })
 export class TerminalGateway implements OnGatewayDisconnect {
@@ -51,7 +52,7 @@ export class TerminalGateway implements OnGatewayDisconnect {
       name: 'xterm-256color',
       cols: data.cols || 80,
       rows: data.rows || 24,
-      cwd: data.cwd || process.env.HOME || '/',
+      cwd: data.cwd || process.env['HOME'] || '/',
       env: process.env as Record<string, string>,
     });
 

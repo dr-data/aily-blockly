@@ -1,0 +1,13 @@
+{
+  "/api": {
+    "target": "http://localhost:3000",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/cdn-resources": {
+    "target": "https://rs1.aily.pro",
+    "secure": true,
+    "changeOrigin": true,
+    "pathRewrite": { "^/cdn-resources": "" }
+  }
+}

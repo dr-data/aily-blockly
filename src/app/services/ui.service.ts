@@ -2,7 +2,6 @@
  */
 import { Injectable } from '@angular/core';
 import { filter, Subject } from 'rxjs';
-import { ElectronService } from './electron.service';
 import { TerminalService } from '../tools/terminal/terminal.service';
 import { NavigationEnd, Router } from '@angular/router';
 import { FeedbackDialogComponent } from '../components/feedback-dialog/feedback-dialog.component';
@@ -38,7 +37,6 @@ export class UiService {
 
 
   constructor(
-    private electronService: ElectronService,
     private terminalService: TerminalService,
     private router: Router,
     private modal: NzModalService,
@@ -49,51 +47,10 @@ export class UiService {
   // 初始化UI服务，这个init函数仅供main-window使用
   init(): void {
     this.isMainWindow = true;
-    if (this.electronService.isElectron) {
-      window['ipcRenderer'].on('window-go-main', (event, toolName) => {
-        this.openTool(toolName);
-      });
-
-      window['ipcRenderer'].on('window-receive', async (event, message) => {
-        console.log('window-receive', message);
-        let data;
-        if (message.data?.action === 'logout') {
-          // 处理登出请求
-          try {
-            await this.authService.logout();
-            data = { success: true };
-          } catch (error) {
-            console.error('登出失败:', error);
-            data = { success: false, error: error.message };
-          }
-        }
-        // if (message.data.action == 'open-terminal') {
-        //   data = await this.openTerminal();
-        //   // console.log('open-terminal', pid);
-        // } else if (message.data.action == 'close-terminal') {
-        //   this.closeTerminal();
-        // } else {
-        //   return;
-        // }
-        // 反馈完成结果
-        if (message.messageId) {
-          window['ipcRenderer'].send('main-window-response', {
-            messageId: message.messageId,
-            result: "success",
-            data,
-          });
-        }
-      });
-    }
-
   }
 
   openWindow(opt: WindowOpts) {
-    if (!window['subWindow']) {
-      window.open(`/${opt.path}`, '_blank');
-      return;
-    }
-    window['subWindow'].open(opt);
+    window.open(`/${opt.path}`, '_blank');
   }
 
   // 这个方法是给header用的
@@ -161,13 +118,11 @@ export class UiService {
     this.currentBottomTab = data;
     if (this.isMainWindow) {
       this.actionSubject.next({ action: 'switch-tab', type: 'bottom-sider', data });
-    } else if (this.electronService.isElectron && window['iWindow']) {
-      window['iWindow'].send({ to: 'main', data: { action: 'switch-terminal-tab', tab: data } });
     }
   }
 
   async openBottomSider(data = 'default'): Promise<{ pid: number }> {
-    return new Promise(async (resolve, reject) => {
+    return new Promise(async (resolve, _reject) => {
       this.currentBottomTab = data;
       if (this.isMainWindow) {
         this.actionSubject.next({ action: 'open', type: 'bottom-sider', data });
@@ -178,11 +133,6 @@ export class UiService {
             resolve({ pid: this.terminalService.currentPid });
           }
         }, 100);
-      } else if (this.electronService.isElectron && window['iWindow']) {
-        // 其它窗口调用
-        let { pid } = await window['iWindow'].send({ to: 'main', data: { action: 'open-terminal' } });
-        // console.log('open-terminal', pid);
-        resolve({ pid });
       } else {
         resolve({ pid: 0 });
       }
@@ -194,28 +144,19 @@ export class UiService {
       this.actionSubject.next({ action: 'close', type: 'bottom-sider' });
       this.terminalIsOpen = false;
       this.currentBottomTab = '';
-    } else if (this.electronService.isElectron && window['iWindow']) {
-      window['iWindow'].send({ to: 'main', data: { action: 'close-terminal' } });
     }
   }
 
   // 更新footer右下角的状态
   updateFooterState(state: ActionState) {
-    // 判断当前url是否是main-window
     if (this.isMainWindow) {
       this.stateSubject.next(state);
-    } else if (this.electronService.isElectron && window['ipcRenderer']) {
-      window['ipcRenderer'].send('state-update', state);
     }
   }
 
   // 关闭当前窗口
   closeWindow() {
-    if (window['iWindow']) {
-      window['iWindow'].close();
-    } else {
-      window.close();
-    }
+    window.close();
   }
 
 

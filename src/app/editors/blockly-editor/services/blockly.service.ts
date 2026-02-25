@@ -3,7 +3,6 @@ import { BehaviorSubject } from 'rxjs';
 import * as Blockly from 'blockly';
 import { processI18n, processJsonVar, processStaticFilePath, processToolboxI18n } from '../components/blockly/abf';
 import { TranslateService } from '@ngx-translate/core';
-import { ElectronService } from '../../../services/electron.service';
 import { BlockCodeMapping, CodeLineRange } from '../components/blockly/generators/arduino/arduino';
 import { convertBlockTreeToAbs, convertAbiToAbsWithLineMap } from '../../../tools/aily-chat/tools/abiAbsConverter';
 
@@ -72,9 +71,13 @@ export class BlocklyService {
 
   constructor(
     private translateService: TranslateService,
-    private electronService: ElectronService
   ) {
     (window as any).__ailyBlockDefinitionsMap = this.blockDefinitionsMap;
+  }
+
+  /** Simple path join helper for web mode (replaces electronService.pathJoin) */
+  private pathJoin(...segments: string[]): string {
+    return segments.join('/');
   }
 
   // 加载blockly的json数据
@@ -86,81 +89,20 @@ export class BlocklyService {
     Blockly.serialization.workspaces.load(jsonData, this.workspace);
   }
 
-  // 通过node_modules加载库
+  // 通过node_modules加载库 (Electron-only; in web mode libraries are loaded server-side)
   async loadLibrary(libPackageName, projectPath) {
-    // 统一路径分隔符，确保在Windows上使用反斜杠
-    // const normalizedProjectPath = projectPath.replace(/\//g, '\\');
-    // const libPackagePath = normalizedProjectPath + '\\node_modules\\' + libPackageName.replace(/\//g, '\\');
-
-    const libPackagePath = this.electronService.pathJoin(
-      projectPath,
-      'node_modules',
-      ...libPackageName.split('/')
-    );
-
-    // 防止重复加载
-    if (this.loadedLibraries.has(libPackagePath)) {
-      return;
-    }
-
-    try {
-      // 加载block
-      // const blockFileIsExist = this.electronService.exists(libPackagePath + '\\block.json');
-      const blockFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'block.json'));
-
-      if (blockFileIsExist) {
-        // 加载blocks
-        let blocks = JSON.parse(this.electronService.readFile(this.electronService.pathJoin(libPackagePath, 'block.json')));
-        let i18nData = null;
-        // 检查多语言文件是否存在（先于 generator.js 加载，确保动态扩展能读取到 i18n 数据）
-        const i18nFilePath = this.electronService.pathJoin(libPackagePath, 'i18n', this.translateService.currentLang + '.json');
-        if (this.electronService.exists(i18nFilePath)) {
-          i18nData = JSON.parse(this.electronService.readFile(i18nFilePath));
-          // 将 i18n 数据按库名存储到全局，供动态扩展使用
-          (window as any).__BLOCKLY_LIB_I18N__ = (window as any).__BLOCKLY_LIB_I18N__ || {};
-          (window as any).__BLOCKLY_LIB_I18N__[libPackageName] = i18nData;
-          blocks = processI18n(blocks, i18nData);
-        }
-        // 加载generator（必须在 i18n 数据存储后，这样动态定义的块才能读取到正确的多语言）
-        const generatorFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'generator.js'));
-        if (generatorFileIsExist) {
-          await this.loadLibGenerator(this.electronService.pathJoin(libPackagePath, 'generator.js'));
-        }
-        // 替换block中静态图片路径
-        const staticFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'static'));
-        this.loadLibBlocks(blocks, staticFileIsExist ? this.electronService.pathJoin(libPackagePath, 'static') : null);
-        // 加载toolbox
-        const toolboxFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'toolbox.json'));
-        if (toolboxFileIsExist) {
-          let toolbox = JSON.parse(this.electronService.readFile(this.electronService.pathJoin(libPackagePath, 'toolbox.json')));
-          // 处理 toolbox 多语言（包括 name 和 labels）
-          if (i18nData) {
-            toolbox = processToolboxI18n(toolbox, i18nData);
-          }
-          this.loadLibToolbox(toolbox);
-        }
-      } else {
-        // block.json 不存在时，不标记为已加载
-        return;
-      }
-
-      // 标记为已加载
-      this.loadedLibraries.add(libPackagePath);
-    } catch (error) {
-      console.error('加载库失败:', libPackageName, error);
-    }
+    // In web mode, local file system library loading is not available
+    // Libraries should be loaded via cloud API
+    console.warn('loadLibrary: local library loading not available in web mode', libPackageName);
   }
 
   // 卸载库（通过包名和项目路径）
   async unloadLibrary(libPackageName, projectPath) {
-    // 统一路径分隔符，使用electronService.pathJoin处理跨平台路径
-    const libPackagePath = this.electronService.pathJoin(
+    const libPackagePath = this.pathJoin(
       projectPath,
       'node_modules',
       ...libPackageName.split('/')
     );
-
-    // 直接调用 removeLibrary 函数
     this.removeLibrary(libPackagePath);
   }
 
@@ -259,52 +201,14 @@ export class BlocklyService {
   }
 
   removeLibrary(libPackagePath) {
-    // 路径已经是标准格式，无需再次分割
-    // electronService.pathJoin已经处理了路径分隔符
-
-    // 检查是否已加载
+    // In web mode, local file system library removal is not available
+    // Just remove from tracking set
     if (!this.loadedLibraries.has(libPackagePath)) {
       console.warn(`库 ${libPackagePath} 未加载,无需移除`);
       return;
     }
-
-    console.log(`开始移除库: ${libPackagePath}`);
-
-    // 读取要移除的库的信息
-    // 移除block定义
-    const blockFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'block.json'));
-    if (blockFileIsExist) {
-      let blocks = JSON.parse(this.electronService.readFile(this.electronService.pathJoin(libPackagePath, 'block.json')));
-      this.removeLibBlocks(blocks);
-    } else {
-      // 对于JS形式加载的block，需要使用block文件名作为标识
-      const blockJsPath = this.electronService.pathJoin(libPackagePath, 'block.js');
-      this.removeLibBlocksJS(blockJsPath);
-    }
-
-    // 移除toolbox项
-    const toolboxFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'toolbox.json'));
-    if (toolboxFileIsExist) {
-      let toolbox = JSON.parse(this.electronService.readFile(this.electronService.pathJoin(libPackagePath, 'toolbox.json')));
-      // 检查多语言文件是否存在，（2025.5.29 修复因为多语言造成的移除不了toolbox的问题）
-      let i18nData = null;
-      const i18nFilePath = this.electronService.pathJoin(libPackagePath, 'i18n', this.translateService.currentLang + '.json');
-      if (this.electronService.exists(i18nFilePath)) {
-        i18nData = JSON.parse(this.electronService.readFile(i18nFilePath));
-        if (i18nData) toolbox.name = i18nData.toolbox_name;
-      }
-      this.removeLibToolbox(toolbox);
-    }
-
-    // 移除generator相关引用
-    const generatorFileIsExist = this.electronService.exists(this.electronService.pathJoin(libPackagePath, 'generator.js'));
-    if (generatorFileIsExist) {
-      this.removeLibGenerator(this.electronService.pathJoin(libPackagePath, 'generator.js'));
-    }
-
-    // 从已加载库列表中移除
     this.loadedLibraries.delete(libPackagePath);
-    console.log(`库 ${libPackagePath} 移除完成`);
+    console.log(`库 ${libPackagePath} 从跟踪列表中移除`);
   }
 
   // 移除已加载的block定义

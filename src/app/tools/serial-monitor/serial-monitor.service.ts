@@ -1,12 +1,13 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject, Subject } from 'rxjs';
+import { BehaviorSubject, Subject, Subscription } from 'rxjs';
 import { Buffer } from 'buffer';
 import { ProjectService } from '../../services/project.service';
-import { ElectronService } from '../../services/electron.service';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { ConfigService } from '../../services/config.service';
+import { WebSerialService } from '../../services/web-serial.service';
+import { SerialService } from '../../services/serial.service';
 
-// 声明Electron API全局接口
+// Declare Electron API global interface
 declare global {
   interface Window {
     electronAPI: {
@@ -22,17 +23,17 @@ declare global {
   providedIn: 'root'
 })
 export class SerialMonitorService {
-  // 数据列表最大条数，超过时裁剪旧数据以节省内存
+  // Maximum data items; old entries are trimmed to save memory
   private static readonly MAX_DATA_SIZE = 100000;
-  // 裁剪后保留的条数（批量裁剪，避免频繁操作）
+  // Retained count after trimming (batch trim to avoid frequent operations)
   private static readonly TRIM_TARGET_SIZE = 90000;
 
   viewMode = {
-    showHex: false, // hex显示
-    showCtrlChar: false, // 控制字符显示
-    autoWrap: true, // 换行显示
-    autoScroll: true, // 自动滚动显示
-    showTimestamp: true, // 时间显示
+    showHex: false,
+    showCtrlChar: false,
+    autoWrap: true,
+    autoScroll: true,
+    showTimestamp: true,
   }
 
   inputMode = {
@@ -46,22 +47,21 @@ export class SerialMonitorService {
 
   dataUpdated = new Subject<void | dataItem>();
 
-  // 串口相关属性
+  // Serial port properties
   private serialPort: any = null;
   private lastDataTime = 0;
-  private firstDataTime = 0; // 当前记录首次接收数据的时间
+  private firstDataTime = 0;
   private isConnected = false;
 
-  // 数据更新节流控制：高频数据流下最多 ~20次/秒 通知UI
+  // Throttle control for UI updates: max ~20/s under high-frequency data
   private static readonly UPDATE_THROTTLE_MS = 50;
   private updateThrottleTimer: any = null;
 
-  // Buffer 分块累积：避免高频 Buffer.concat，追加数据时只 push 到数组
-  // 仅在 UI 通知前或创建新记录时才合并
+  // Buffer chunk accumulation: avoid high-frequency Buffer.concat
   private pendingChunks: Buffer[] = [];
   private pendingItem: dataItem | null = null;
 
-  // 状态观察对象
+  // Status observables
   connectionStatus = new BehaviorSubject<boolean>(false);
   availablePorts = new BehaviorSubject<any[]>([]);
 
@@ -69,21 +69,36 @@ export class SerialMonitorService {
 
   quickSendList: QuickSendItem[] = []
 
+  // Web Serial subscription for data stream
+  private webSerialDataSub: Subscription | null = null;
+  private webSerialErrorSub: Subscription | null = null;
+
+  // Always in web mode for the SaaS platform
+  private get isWebMode(): boolean {
+    return true;
+  }
+
   constructor(
     private projectService: ProjectService,
-    private electronService: ElectronService,
     private message: NzMessageService,
-    private configService: ConfigService
+    private configService: ConfigService,
+    private webSerialService: WebSerialService,
+    private serialService: SerialService
   ) {
     this.loadQuickSendList();
   }
 
   /**
-   * 获取可用串口列表
+   * Get available serial ports
    */
   async getPortsList(): Promise<any[]> {
+    if (this.isWebMode) {
+      // In web mode, paired ports are fetched from Web Serial API
+      return this.serialService.getPairedPorts();
+    }
+
     if (!window.electronAPI?.SerialPort) {
-      console.warn('SerialPort not available in web mode');
+      console.warn('SerialPort not available');
       return [];
     }
     try {
@@ -91,20 +106,94 @@ export class SerialMonitorService {
       this.availablePorts.next(ports);
       return ports;
     } catch (error) {
-      console.error('获取串口列表失败:', error);
+      console.error('Failed to get serial port list:', error);
       return [];
     }
   }
 
   /**
-   * 连接到指定串口
-   * @param options 串口配置选项 {path, baudRate, ...}
+   * Connect to a serial port
+   * @param options Serial config options {path, baudRate, ...}
    */
   async connect(options: any): Promise<boolean> {
     if (this.isConnected) {
       await this.disconnect();
     }
 
+    if (this.isWebMode) {
+      return this.connectWebSerial(options);
+    }
+
+    return this.connectElectron(options);
+  }
+
+  /**
+   * Connect using Web Serial API
+   */
+  private async connectWebSerial(options: any): Promise<boolean> {
+    try {
+      // Get the port object from the SerialService (selected by user gesture)
+      const selectedPort = this.serialService.getSelectedWebSerialPort();
+      if (!selectedPort) {
+        this.message.warning('Please select a serial port first');
+        return false;
+      }
+
+      // Set the port on WebSerialService by requesting or reusing it
+      // The port was already selected via requestPort() in the component
+      (this.webSerialService as any).port = selectedPort;
+
+      const serialOptions: SerialOptions = {
+        baudRate: options.baudRate || 9600,
+        dataBits: options.dataBits || 8,
+        stopBits: options.stopBits || 1,
+        parity: options.parity || 'none',
+        flowControl: options.flowControl || 'none',
+      };
+
+      const success = await this.webSerialService.connect(serialOptions);
+      if (!success) {
+        this.message.error('Failed to open serial port');
+        return false;
+      }
+
+      this.isConnected = true;
+      this.connectionStatus.next(true);
+
+      // Subscribe to incoming data
+      this.webSerialDataSub = this.webSerialService.data$.subscribe((data: Uint8Array) => {
+        this.processReceivedData(Buffer.from(data));
+      });
+
+      // Subscribe to errors
+      this.webSerialErrorSub = this.webSerialService.error$.subscribe((err: Error) => {
+        console.error('Web Serial error:', err);
+        this.message.error(`Serial error: ${err.message}`);
+      });
+
+      // Log connection info
+      this.dataList.push({
+        time: new Date().toLocaleTimeString(),
+        data: Buffer.from(`[Connected: ${options.path || 'Web Serial'} ${options.baudRate} baud ${options.dataBits} data bits ${options.stopBits} stop bits ${options.parity} parity ${options.flowControl} flow control]`),
+        dir: 'SYS',
+        isError: false
+      });
+      this.dataUpdated.next();
+
+      return true;
+    } catch (error) {
+      console.error('Web Serial connect failed:', error);
+      this.message.error(`Connect failed: ${(error as Error).message || error}`);
+      this.isConnected = false;
+      this.connectionStatus.next(false);
+      return false;
+    }
+  }
+
+  /**
+   * Connect using Electron SerialPort
+   */
+  private async connectElectron(options: any): Promise<boolean> {
     try {
       const serialOptions = {
         path: options.path,
@@ -117,7 +206,7 @@ export class SerialMonitorService {
       };
 
       if (!window.electronAPI?.SerialPort) {
-        this.message.warning('串口功能在Web模式下不可用');
+        this.message.warning('Serial port functionality is not available');
         return false;
       }
       this.serialPort = window.electronAPI.SerialPort.create(serialOptions);
@@ -127,11 +216,10 @@ export class SerialMonitorService {
           this.isConnected = true;
           this.connectionStatus.next(true);
           this.setupDataListeners();
-          console.log('串口已打开');
-          // 记录连接信息到数据列表
+
           this.dataList.push({
             time: new Date().toLocaleTimeString(),
-            data: Buffer.from(`[串口已连接: ${options.path} ${options.baudRate}波特 ${options.dataBits}数据位 ${options.stopBits}停止位 ${options.parity}校验 ${options.flowControl}流控]`),
+            data: Buffer.from(`[Connected: ${options.path} ${options.baudRate} baud ${options.dataBits} data bits ${options.stopBits} stop bits ${options.parity} parity ${options.flowControl} flow control]`),
             dir: 'SYS',
             isError: false
           });
@@ -141,8 +229,8 @@ export class SerialMonitorService {
         });
 
         this.serialPort.on('error', (err: any) => {
-          console.error('串口错误:', err);
-          this.message.error(`串口错误: ${err.message || err}`);
+          console.error('Serial port error:', err);
+          this.message.error(`Serial error: ${err.message || err}`);
           this.isConnected = false;
           this.connectionStatus.next(false);
           reject(err);
@@ -150,8 +238,8 @@ export class SerialMonitorService {
 
         this.serialPort.open((err: any) => {
           if (err) {
-            console.error('打开串口失败:', err);
-            this.message.error(`打开串口失败: ${err.message || err}`);
+            console.error('Failed to open serial port:', err);
+            this.message.error(`Failed to open port: ${err.message || err}`);
             this.isConnected = false;
             this.connectionStatus.next(false);
             reject(err);
@@ -159,8 +247,8 @@ export class SerialMonitorService {
         });
       });
     } catch (error) {
-      console.error('连接串口失败:', error);
-      this.message.error(`连接串口失败: ${error.message || error}`);
+      console.error('Serial connect failed:', error);
+      this.message.error(`Connect failed: ${(error as Error).message || error}`);
       this.isConnected = false;
       this.connectionStatus.next(false);
       return false;
@@ -168,7 +256,7 @@ export class SerialMonitorService {
   }
 
   /**
-   * 设置数据监听器
+   * Set up Electron serial data listeners
    */
   private setupDataListeners() {
     if (!this.serialPort) return;
@@ -180,29 +268,27 @@ export class SerialMonitorService {
     this.serialPort.on('close', () => {
       this.isConnected = false;
       this.connectionStatus.next(false);
-      console.log('串口已关闭');
     });
   }
 
   /**
-   * 处理接收到的数据
-   * 根据时间间隔规则存储数据：
-   * 1. 如果距离上次数据超过1秒，创建新记录
-   * 2. 如果距离首次接收数据超过10秒，创建新记录
-   * 3. 其他情况追加到当前记录
+   * Process received data.
+   * Groups data into records based on time intervals:
+   * 1. New record if >1s since last data
+   * 2. New record if >10s since first data in current record
+   * 3. Otherwise appends to current record
    */
   private processReceivedData(data) {
     const currentTime = Date.now();
     const timeString = new Date().toLocaleTimeString();
 
-    // 检查是否需要创建新的数据项
     if (this.dataList.length === 0 ||
       currentTime - this.lastDataTime > 1000 ||
       currentTime - this.firstDataTime > 10000 ||
       this.dataList[this.dataList.length - 1].dir !== 'RX') {
-      // 先合并上一条记录的待处理分块
+      // Flush pending chunks from previous record
       this.flushPendingChunks();
-      // 创建新的数据项
+      // Create new data item
       let item: dataItem = {
         time: timeString,
         data: data,
@@ -212,35 +298,27 @@ export class SerialMonitorService {
       this.dataList.push(item);
       this.pendingItem = item;
       this.pendingChunks = [data];
-      // 记录这是新记录的首次接收时间
       this.firstDataTime = currentTime;
     } else {
-      // 将数据块追加到待处理列表，O(1) 避免高频 Buffer.concat
+      // Append chunk (O(1) push, defer concat)
       this.pendingChunks.push(data);
     }
 
-    // 更新最后一次接收数据的时间
     this.lastDataTime = currentTime;
-
-    // 检查数据量是否超过上限
     this.trimDataListIfNeeded();
-
-    // 节流通知UI更新，避免高频数据导致过多变更检测
     this.scheduleUpdate();
   }
 
   /**
-   * 前沿+尾沿节流调度UI通知：
-   * - 首次数据到达立即通知（前沿，保证实时性）
-   * - 节流窗口内压制后续事件
-   * - 窗口结束时再通知一次（尾沿，显示期间累积的数据）
+   * Leading + trailing edge throttle for UI notifications:
+   * - First data arrives: immediate notification (leading edge)
+   * - Subsequent data within throttle window: suppressed
+   * - Window ends: final notification (trailing edge)
    */
   private scheduleUpdate() {
     if (this.updateThrottleTimer === null) {
-      // 前沿：立即刷新并通知 UI
       this.flushPendingChunks();
       this.dataUpdated.next();
-      // 设置节流窗口，窗口结束时再刷新一次
       this.updateThrottleTimer = setTimeout(() => {
         this.updateThrottleTimer = null;
         this.flushPendingChunks();
@@ -250,26 +328,24 @@ export class SerialMonitorService {
   }
 
   /**
-   * 将累积的数据分块合并到当前记录（延迟合并策略）
-   * 高频数据流下每次追加只做 O(1) 的 push，
-   * 仅在 UI 通知前或新建记录时才执行一次 Buffer.concat
+   * Merge accumulated data chunks into the current record (lazy merge).
+   * Under high-frequency data, each append is O(1) push;
+   * Buffer.concat only runs before UI notification or new record creation.
    */
   private flushPendingChunks() {
     if (!this.pendingItem || this.pendingChunks.length === 0) return;
     if (this.pendingChunks.length > 1) {
       const combined = Buffer.concat(this.pendingChunks);
       this.pendingItem.data = combined;
-      // 重置为单个已合并的 Buffer，避免下次重复 concat 旧数据
       this.pendingChunks = [combined];
     }
-    // 更新 isError 标志（仅在未标记时检查，避免重复扫描）
     if (!this.pendingItem.isError && Buffer.isBuffer(this.pendingItem.data)) {
       this.pendingItem.isError = this.pendingItem.data.includes('error:');
     }
   }
 
   /**
-   * 当数据条数超过上限时，丢弃最前面的旧数据
+   * Trim data list when exceeding maximum size
    */
   private trimDataListIfNeeded() {
     if (this.dataList.length > SerialMonitorService.MAX_DATA_SIZE) {
@@ -279,56 +355,71 @@ export class SerialMonitorService {
   }
 
   /**
-   * 发送数据到串口
+   * Send data to serial port
    */
   sendData(data: string, mode = 'text', IgnoreEnd = false): Promise<boolean> {
-    if (!this.isConnected || !this.serialPort) {
-      this.message.warning('串口未连接，请先打开串口');
+    if (!this.isConnected) {
+      this.message.warning('Serial port not connected');
       return Promise.resolve(false);
     }
-    return new Promise((resolve) => {
-      let bufferToSend;
-      if (typeof data === 'string') {
-        // 如果输入模式是hex，则将字符串解析为hex
-        if (this.inputMode.hexMode || mode === 'hex') {
-          // 移除空格和非hex字符
-          const hexString = data.replace(/[^0-9A-Fa-f]/g, '');
-          // 确保有偶数个字符
-          const paddedHex = hexString.length % 2 ? '0' + hexString : hexString;
-          // 转换为Buffer
-          bufferToSend = Buffer.from(paddedHex, 'hex');
-        } else {
-          // 普通字符串
-          let textToSend = data;
-          // 如果设置了enter选项，添加换行符
-          if (!IgnoreEnd) {
-            if (this.inputMode.endR) {
-              textToSend += '\r';
-            }
-            if (this.inputMode.endN) {
-              textToSend += '\n';
-            }
-          }
-          bufferToSend = Buffer.from(textToSend);
-        }
-      } else {
-        // 已经是Buffer
-        bufferToSend = data;
-      }
 
+    let bufferToSend;
+    if (typeof data === 'string') {
+      if (this.inputMode.hexMode || mode === 'hex') {
+        const hexString = data.replace(/[^0-9A-Fa-f]/g, '');
+        const paddedHex = hexString.length % 2 ? '0' + hexString : hexString;
+        bufferToSend = Buffer.from(paddedHex, 'hex');
+      } else {
+        let textToSend = data;
+        if (!IgnoreEnd) {
+          if (this.inputMode.endR) {
+            textToSend += '\r';
+          }
+          if (this.inputMode.endN) {
+            textToSend += '\n';
+          }
+        }
+        bufferToSend = Buffer.from(textToSend);
+      }
+    } else {
+      bufferToSend = data;
+    }
+
+    // Web mode: use WebSerialService.write()
+    if (this.isWebMode) {
+      return this.webSerialService.write(new Uint8Array(bufferToSend)).then(() => {
+        this.dataList.push({
+          time: new Date().toLocaleTimeString(),
+          data: bufferToSend,
+          dir: 'TX',
+          isError: false
+        });
+        this.dataUpdated.next();
+        return true;
+      }).catch((err) => {
+        console.error('Failed to send data:', err);
+        return false;
+      });
+    }
+
+    // Electron mode
+    if (!this.serialPort) {
+      this.message.warning('Serial port not connected');
+      return Promise.resolve(false);
+    }
+
+    return new Promise((resolve) => {
       this.serialPort.write(bufferToSend, (err: any) => {
         if (err) {
-          console.error('发送数据失败:', err);
+          console.error('Failed to send data:', err);
           resolve(false);
         } else {
-          // 记录发送的数据到dataList
           this.dataList.push({
             time: new Date().toLocaleTimeString(),
             data: bufferToSend,
             dir: 'TX',
             isError: false
           });
-
           this.dataUpdated.next();
           resolve(true);
         }
@@ -337,23 +428,53 @@ export class SerialMonitorService {
   }
 
   /**
-   * 断开串口连接
+   * Disconnect from serial port
    */
-  disconnect(): Promise<boolean> {
-    // 合并剩余的待处理数据分块
+  async disconnect(): Promise<boolean> {
+    // Flush remaining pending data chunks
     this.flushPendingChunks();
     this.pendingItem = null;
     this.pendingChunks = [];
 
-    if (!this.isConnected || !this.serialPort) {
-      return Promise.resolve(true);
+    // Clean up Web Serial subscriptions
+    if (this.webSerialDataSub) {
+      this.webSerialDataSub.unsubscribe();
+      this.webSerialDataSub = null;
+    }
+    if (this.webSerialErrorSub) {
+      this.webSerialErrorSub.unsubscribe();
+      this.webSerialErrorSub = null;
+    }
+
+    if (!this.isConnected) {
+      return true;
+    }
+
+    // Web mode: disconnect via WebSerialService
+    if (this.isWebMode) {
+      try {
+        await this.webSerialService.disconnect();
+        this.isConnected = false;
+        this.connectionStatus.next(false);
+        return true;
+      } catch (err) {
+        console.error('Web Serial disconnect error:', err);
+        this.isConnected = false;
+        this.connectionStatus.next(false);
+        return false;
+      }
+    }
+
+    // Electron mode
+    if (!this.serialPort) {
+      return true;
     }
 
     return new Promise((resolve) => {
       this.serialPort.close((err: any) => {
         if (err) {
-          console.error('关闭串口失败:', err);
-          this.message.error(`关闭串口失败: ${err.message || err}`);
+          console.error('Failed to close serial port:', err);
+          this.message.error(`Failed to close port: ${err.message || err}`);
           resolve(false);
         } else {
           this.isConnected = false;
@@ -366,7 +487,7 @@ export class SerialMonitorService {
   }
 
   /**
-   * 清除数据列表
+   * Clear data list
    */
   clearData() {
     this.dataList = [];
@@ -375,7 +496,7 @@ export class SerialMonitorService {
   }
 
   /**
-   * 检查是否已连接
+   * Check if port is connected
    */
   isPortConnected(): boolean {
     return this.isConnected;
@@ -384,53 +505,51 @@ export class SerialMonitorService {
 
   async exportData() {
     if (this.dataList.length === 0) {
-      console.warn('没有数据可以导出');
+      console.warn('No data to export');
       return;
     }
 
-    if (!window['ipcRenderer']) {
-      this.message.warning('导出功能在Web模式下不可用');
-      return;
-    }
+    this.exportDataWeb();
+  }
 
-    // 弹出保存对话框
-    const folderPath = await window['ipcRenderer'].invoke('select-folder-saveAs', {
-      title: '导出串口数据',
-      path: this.projectService.currentProjectPath,
-      suggestedName: 'log_' + new Date().toLocaleString('zh-CN', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      }).replace(/[/,:]/g, '_').replace(/\s/g, '_') + '.txt',
-      filters: [
-        { name: '文本文件', extensions: ['txt'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
-    });
-    // console.log('选中的文件夹路径：', folderPath);
+  /**
+   * Export data in web mode using Blob download
+   */
+  private exportDataWeb() {
+    const fileContent = this.buildExportContent();
+    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'log_' + new Date().toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).replace(/[/,:]/g, '_').replace(/\s/g, '_') + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    this.message.success('Data exported');
+  }
 
-    if (!folderPath) {
-      return;
-    }
-
-    // 准备要写入的内容
+  /**
+   * Build export content string from data list
+   */
+  private buildExportContent(): string {
     let fileContent = '';
 
-    // 根据viewMode设置处理每个数据项
     for (const item of this.dataList) {
-      // 添加时间戳
       if (this.viewMode.showTimestamp) {
         fileContent += `[${item.time}] `;
         fileContent += item.dir;
       }
 
-      // 处理数据内容
       let dataContent = '';
       if (this.viewMode.showHex) {
-        // 转换为Hex显示
         if (Buffer.isBuffer(item.data)) {
           dataContent = Array.from(item.data)
             .map(byte => byte.toString(16).padStart(2, '0'))
@@ -439,7 +558,6 @@ export class SerialMonitorService {
           dataContent = Buffer.from(String(item.data)).toString('hex');
         }
       } else {
-        // 文本模式
         let textData = '';
         if (Buffer.isBuffer(item.data)) {
           textData = item.data.toString();
@@ -447,9 +565,7 @@ export class SerialMonitorService {
           textData = String(item.data);
         }
 
-        // 控制字符处理
         if (this.viewMode.showCtrlChar) {
-          // 替换常见控制字符为可见符号
           dataContent = textData
             .replace(/\r\n/g, '\\r\\n\n')
             .replace(/\n/g, '\\n\n')
@@ -463,53 +579,63 @@ export class SerialMonitorService {
         }
       }
 
-      // 添加数据内容
       fileContent += dataContent;
 
-      // 如果不是自动换行模式且是最后一个数据项，不添加额外换行
       if (this.viewMode.autoWrap || fileContent.endsWith('\n')) {
-        // 已经有换行了
+        // Already has newline
       } else {
         fileContent += '\n';
       }
     }
 
-    // 写入文件
-    this.electronService.writeFile(folderPath, fileContent);
-    this.message.success('数据已成功导出到' + folderPath);
+    return fileContent;
   }
 
   /**
-   * 发送控制信号(DTR/RTS)到串口
-   * @param signalType 信号类型: 'DTR' 或 'RTS'
-   * @param state 信号状态: true为设置，false为清除，不传则切换当前状态
-   * @returns 操作是否成功
+   * Send control signal (DTR/RTS) to serial port
+   * @param signalType Signal type: 'DTR' or 'RTS'
+   * @param state Signal state: true to set, false to clear, undefined to toggle
+   * @returns Whether the operation succeeded
    */
   sendSignal(signalType: 'DTR' | 'RTS', state?: boolean): Promise<boolean> {
-    if (!this.isConnected || !this.serialPort) {
-      this.message.warning('串口未连接，请先打开串口');
+    if (!this.isConnected) {
+      this.message.warning('Serial port not connected');
+      return Promise.resolve(false);
+    }
+
+    // Web Serial API does not support DTR/RTS signals directly
+    if (this.isWebMode) {
+      this.dataList.push({
+        time: new Date().toLocaleTimeString(),
+        data: Buffer.from(`[${signalType} signal not supported in web mode]`),
+        dir: 'SYS',
+        isError: false
+      });
+      this.dataUpdated.next();
+      return Promise.resolve(false);
+    }
+
+    if (!this.serialPort) {
+      this.message.warning('Serial port not connected');
       return Promise.resolve(false);
     }
 
     return new Promise((resolve) => {
       try {
         const methodName = signalType.toLowerCase();
-        // 如果没提供状态，则获取当前状态并取反
         if (state === undefined && typeof this.serialPort[methodName + 'Bool'] === 'function') {
           state = !this.serialPort[methodName + 'Bool']();
         }
 
-        // 调用串口对象的方法设置信号
         this.serialPort.set({ [methodName]: state }, (err: any) => {
           if (err) {
-            console.error(`设置${signalType}信号失败:`, err);
-            this.message.error(`设置${signalType}信号失败`);
+            console.error(`Failed to set ${signalType} signal:`, err);
+            this.message.error(`Failed to set ${signalType} signal`);
             resolve(false);
           } else {
-            // 记录信号发送到数据列表
             this.dataList.push({
               time: new Date().toLocaleTimeString(),
-              data: Buffer.from(`[设置${signalType}信号: ${state ? '开启' : '关闭'}]`),
+              data: Buffer.from(`[Set ${signalType} signal: ${state ? 'ON' : 'OFF'}]`),
               dir: 'SYS',
               isError: false
             });
@@ -518,34 +644,31 @@ export class SerialMonitorService {
           }
         });
       } catch (error) {
-        console.error('发送信号时出错:', error);
-        this.message.error('发送信号失败');
+        console.error('Error sending signal:', error);
+        this.message.error('Failed to send signal');
         resolve(false);
       }
     });
   }
 
   saveQuickSendList() {
-    // 保存到ConfigService中
     this.configService.data.quickSendList = this.quickSendList;
     this.configService.save();
   }
 
   loadQuickSendList() {
-    // 从ConfigService中加载
     if (this.configService.data?.quickSendList) {
       try {
         this.quickSendList = this.configService.data.quickSendList;
       } catch (e) {
-        console.error('解析快速发送列表失败:', e);
+        console.error('Failed to parse quick send list:', e);
       }
     } else {
-      // 如果没有数据，则使用默认值
       this.quickSendList = [
         { name: 'DTR', type: 'signal', data: 'DTR' },
         { name: 'RTS', type: 'signal', data: 'RTS' },
-        { name: '发送文本', type: 'text', data: 'This is aily blockly' },
-        { name: '发送Hex', type: 'hex', data: 'FF FF A1 A2 A3 A4 A5' }
+        { name: 'Send Text', type: 'text', data: 'This is aily blockly' },
+        { name: 'Send Hex', type: 'hex', data: 'FF FF A1 A2 A3 A4 A5' }
       ];
     }
   }

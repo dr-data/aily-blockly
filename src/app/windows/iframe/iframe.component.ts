@@ -2,7 +2,6 @@ import { Component, Inject, OnDestroy, Optional, OnInit } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NZ_MODAL_DATA } from 'ng-zorro-antd/modal';
 import { ActivatedRoute } from '@angular/router';
-import { ElectronService } from '../../services/electron.service';
 import { SubWindowComponent } from '../../components/sub-window/sub-window.component';
 import { WindowMessenger, connect, Connection } from 'penpal';
 
@@ -45,7 +44,6 @@ export class IframeComponent implements OnInit, OnDestroy {
     @Optional() @Inject(NZ_MODAL_DATA) public data: IframeModalData | null,
     private sanitizer: DomSanitizer,
     private route: ActivatedRoute,
-    private electronService: ElectronService,
   ) {
     // 如果是从 modal 打开，使用 modal data
     if (this.data) {
@@ -88,27 +86,8 @@ export class IframeComponent implements OnInit, OnDestroy {
           }
         }
 
-        const filePath = params['filePath'];
-        if (filePath && this.electronService.isElectron) {
-          try {
-            if (this.electronService.exists(filePath)) {
-              const content = this.electronService.readFile(filePath);
-              this.iframeData = JSON.parse(content);
-            } else {
-              console.error('文件不存在:', filePath);
-            }
-          } catch (error) {
-            console.error('读取文件失败:', error);
-          }
-        }
+        // filePath loading is not available in web mode
       });
-
-      // 监听来自 openWindow 的 IPC 初始化数据
-      if (this.electronService.isElectron && window['subWindow']?.onInitData) {
-        this.initDataCleanup = window['subWindow'].onInitData((initData: any) => {
-          this.handleInitData(initData);
-        });
-      }
     }
   }
 

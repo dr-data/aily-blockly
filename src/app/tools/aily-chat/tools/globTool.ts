@@ -179,7 +179,7 @@ export default async function globTool(params: {
         if (!isGlobAvailable) {
             const toolResult = {
                 is_error: true,
-                content: '错误: Glob 功能不可用。请确保应用正确配置了 electron API。'
+                content: 'Glob functionality is not available in web mode. This feature requires the desktop (Electron) version of the application.'
             };
             return injectTodoReminder(toolResult, 'globTool');
         }

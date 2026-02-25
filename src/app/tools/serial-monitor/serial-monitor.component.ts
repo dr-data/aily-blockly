@@ -31,7 +31,8 @@ import { SerialChartComponent } from './components/serial-chart/serial-chart.com
 import { Buffer } from 'buffer';
 import { TranslateService, TranslateModule } from '@ngx-translate/core';
 import { ConfigService } from '../../services/config.service';
-import { ElectronService } from '../../services/electron.service';
+import { BrowserCompatBannerComponent } from '../../components/browser-compat-banner/browser-compat-banner.component';
+import { WebSerialService } from '../../services/web-serial.service';
 
 @Component({
   selector: 'app-serial-monitor',
@@ -55,7 +56,8 @@ import { ElectronService } from '../../services/electron.service';
     QuickSendEditorComponent,
     SearchBoxComponent,
     SerialChartComponent,
-    TranslateModule
+    TranslateModule,
+    BrowserCompatBannerComponent
   ],
   templateUrl: './serial-monitor.component.html',
   styleUrl: './serial-monitor.component.scss',
@@ -168,7 +170,7 @@ export class SerialMonitorComponent {
     private message: NzMessageService,
     private translate: TranslateService,
     private configService: ConfigService,
-    private electronService: ElectronService
+    private webSerialService: WebSerialService
   ) {
     // 当虚拟行元素变化时，动态测量每个元素的实际高度
     effect(() => {
@@ -372,6 +374,11 @@ export class SerialMonitorComponent {
     let ports = await this.serialService.getSerialPorts();
     if (ports && ports.length > 0) {
       this.portList = ports;
+      // In web mode, the browser picker already selected a port.
+      // Auto-select it if we got exactly one result.
+      if (ports.length === 1 && ports[0].port) {
+        this.selectPort(ports[0]);
+      }
     } else {
       this.portList = [
         {
@@ -392,6 +399,10 @@ export class SerialMonitorComponent {
 
   selectPort(portItem) {
     this.currentPort = portItem.name;
+    // In web mode, store the SerialPort object reference for connect
+    if (portItem.port) {
+      this.serialService.setSelectedWebSerialPort(portItem.port);
+    }
     this.closePortList();
     this.saveSerialConfig();
   }
@@ -719,7 +730,11 @@ export class SerialMonitorComponent {
     }
   }
 
+  get isWebMode(): boolean {
+    return true;
+  }
+
   openUrl(url) {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 }

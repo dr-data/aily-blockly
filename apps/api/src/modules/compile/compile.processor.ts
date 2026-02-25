@@ -1,13 +1,15 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { CompileService } from './compile.service';
+import { CompileGateway } from './compile.gateway';
 import { S3Service } from '../../s3/s3.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { execSync, spawn } from 'child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
+import { CompileStrategyFactory } from './strategies';
+import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { rmSync } from 'fs';
 
 interface CompileJobData {
   jobId: string;
@@ -16,14 +18,20 @@ interface CompileJobData {
   boardFqbn?: string;
 }
 
-@Processor('compile')
-export class CompileProcessor extends WorkerHost {
-  private readonly logger = new Logger(CompileProcessor.name);
+/**
+ * Base compile processor with shared orchestration logic.
+ * The actual compilation is delegated to the appropriate CompileStrategy
+ * resolved by the CompileStrategyFactory.
+ */
+abstract class BaseCompileProcessor extends WorkerHost {
+  protected abstract readonly logger: Logger;
 
   constructor(
-    private compileService: CompileService,
-    private s3: S3Service,
-    private prisma: PrismaService,
+    protected compileService: CompileService,
+    protected compileGateway: CompileGateway,
+    protected s3: S3Service,
+    protected prisma: PrismaService,
+    protected strategyFactory: CompileStrategyFactory,
   ) {
     super();
   }
@@ -31,6 +39,7 @@ export class CompileProcessor extends WorkerHost {
   async process(job: Job<CompileJobData>) {
     const { jobId, projectId, boardName, boardFqbn } = job.data;
     const workDir = join(tmpdir(), `aily-compile-${jobId}`);
+    const startTime = Date.now();
 
     try {
       await this.compileService.updateJobStatus(jobId, 'STARTED');
@@ -53,87 +62,89 @@ export class CompileProcessor extends WorkerHost {
 
       await this.compileService.updateJobStatus(jobId, 'COMPILING');
 
-      // Determine FQBN
-      const fqbn = boardFqbn || this.getDefaultFqbn(boardName);
-
-      // Find .ino file
-      const inoFile = files.find((f) => f.filePath.endsWith('.ino'));
-      if (!inoFile) {
-        throw new Error('No .ino file found in project');
-      }
-      const sketchPath = join(workDir, inoFile.filePath);
-      const sketchDir = sketchPath.substring(0, sketchPath.lastIndexOf('/'));
-
-      // Run arduino-cli compile
-      const logs: string[] = [];
-      const compileResult = await new Promise<{ success: boolean; output: string }>(
-        (resolve) => {
-          const proc = spawn('arduino-cli', [
-            'compile',
-            '--fqbn', fqbn,
-            '--output-dir', join(workDir, 'output'),
-            sketchDir,
-          ]);
-
-          proc.stdout.on('data', (data) => {
-            const line = data.toString();
-            logs.push(line);
-            // TODO: Emit via Redis pub/sub for WebSocket streaming
-          });
-
-          proc.stderr.on('data', (data) => {
-            const line = data.toString();
-            logs.push(line);
-          });
-
-          proc.on('close', (code) => {
-            resolve({
-              success: code === 0,
-              output: logs.join(''),
-            });
-          });
-
-          proc.on('error', (err) => {
-            resolve({
-              success: false,
-              output: `Process error: ${err.message}`,
-            });
-          });
-        },
+      // Resolve the compile strategy for this board
+      const strategy = this.strategyFactory.getStrategy(boardName);
+      this.logger.log(
+        `Using "${strategy.boardType}" strategy for board "${boardName}" (job ${jobId})`,
       );
+
+      // Delegate compilation to the strategy
+      const compileResult = await strategy.compile(
+        workDir,
+        files.map((f) => ({ filePath: f.filePath })),
+        boardName,
+        boardFqbn,
+      );
+
+      // Emit compile output via WebSocket
+      if (compileResult.output) {
+        this.compileGateway.emitProgress(jobId, {
+          type: 'stdout',
+          message: compileResult.output,
+        });
+      }
 
       if (!compileResult.success) {
         await this.compileService.updateJobStatus(jobId, 'FAILED', {
           log: compileResult.output,
           error: 'Compilation failed',
         });
+        this.compileGateway.emitComplete(jobId, {
+          success: false,
+          error: 'Compilation failed',
+          duration: Date.now() - startTime,
+        });
         return;
       }
 
       // Upload binary to S3
       await this.compileService.updateJobStatus(jobId, 'UPLOADING');
-      const outputDir = join(workDir, 'output');
-      const binFile = this.findBinaryFile(outputDir);
 
-      if (binFile) {
-        const binary = readFileSync(binFile);
-        const outputKey = this.s3.getBinaryKey(jobId, `firmware-${boardName}.bin`);
+      const binaryPath =
+        compileResult.binaryPath ||
+        strategy.findBinaryFile(join(workDir, 'output'));
+
+      if (binaryPath) {
+        const binary = readFileSync(binaryPath);
+        const ext = binaryPath.substring(binaryPath.lastIndexOf('.'));
+        const outputKey = this.s3.getBinaryKey(
+          jobId,
+          `firmware-${boardName}${ext}`,
+        );
         await this.s3.uploadBinary(outputKey, binary);
 
         await this.compileService.updateJobStatus(jobId, 'COMPLETED', {
           log: compileResult.output,
           outputKey,
         });
+        const binaryUrl = await this.s3.getBinaryPresignedUrl(outputKey);
+        this.compileGateway.emitComplete(jobId, {
+          success: true,
+          binaryUrl,
+          duration: Date.now() - startTime,
+        });
       } else {
         await this.compileService.updateJobStatus(jobId, 'FAILED', {
           log: compileResult.output,
           error: 'No binary output found',
         });
+        this.compileGateway.emitComplete(jobId, {
+          success: false,
+          error: 'No binary output found',
+          duration: Date.now() - startTime,
+        });
       }
     } catch (error) {
       this.logger.error(`Compilation failed for job ${jobId}`, error);
+      const errorMsg =
+        error instanceof Error ? error.message : 'Unknown error';
       await this.compileService.updateJobStatus(jobId, 'FAILED', {
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMsg,
+      });
+      this.compileGateway.emitComplete(jobId, {
+        success: false,
+        error: errorMsg,
+        duration: Date.now() - startTime,
       });
     } finally {
       // Cleanup working directory
@@ -144,29 +155,55 @@ export class CompileProcessor extends WorkerHost {
       }
     }
   }
+}
 
-  private getDefaultFqbn(boardName: string): string {
-    const fqbnMap: Record<string, string> = {
-      esp32: 'esp32:esp32:esp32',
-      esp32s3: 'esp32:esp32:esp32s3',
-      esp32c3: 'esp32:esp32:esp32c3',
-      stm32: 'STMicroelectronics:stm32:GenF4',
-      nrf52832: 'sandeepmistry:nRF5:Generic_nRF52832',
-      nrf52840: 'sandeepmistry:nRF5:Generic_nRF52840',
-    };
-    return fqbnMap[boardName.toLowerCase()] || boardName;
-  }
+@Processor('compile-arduino')
+export class ArduinoCompileProcessor extends BaseCompileProcessor {
+  protected readonly logger = new Logger(ArduinoCompileProcessor.name);
 
-  private findBinaryFile(dir: string): string | null {
-    if (!existsSync(dir)) return null;
-    const { readdirSync } = require('fs');
-    const files = readdirSync(dir) as string[];
-    const binExtensions = ['.bin', '.hex', '.elf'];
-    for (const file of files) {
-      if (binExtensions.some((ext) => file.endsWith(ext))) {
-        return join(dir, file);
-      }
-    }
-    return null;
+  constructor(
+    compileService: CompileService,
+    compileGateway: CompileGateway,
+    s3: S3Service,
+    prisma: PrismaService,
+    strategyFactory: CompileStrategyFactory,
+  ) {
+    super(compileService, compileGateway, s3, prisma, strategyFactory);
   }
 }
+
+@Processor('compile-esp32')
+export class Esp32CompileProcessor extends BaseCompileProcessor {
+  protected readonly logger = new Logger(Esp32CompileProcessor.name);
+
+  constructor(
+    compileService: CompileService,
+    compileGateway: CompileGateway,
+    s3: S3Service,
+    prisma: PrismaService,
+    strategyFactory: CompileStrategyFactory,
+  ) {
+    super(compileService, compileGateway, s3, prisma, strategyFactory);
+  }
+}
+
+@Processor('compile-microbit')
+export class MicrobitCompileProcessor extends BaseCompileProcessor {
+  protected readonly logger = new Logger(MicrobitCompileProcessor.name);
+
+  constructor(
+    compileService: CompileService,
+    compileGateway: CompileGateway,
+    s3: S3Service,
+    prisma: PrismaService,
+    strategyFactory: CompileStrategyFactory,
+  ) {
+    super(compileService, compileGateway, s3, prisma, strategyFactory);
+  }
+}
+
+/**
+ * @deprecated Use ArduinoCompileProcessor, Esp32CompileProcessor, or MicrobitCompileProcessor.
+ * Kept for backward compatibility during migration.
+ */
+export const CompileProcessor = ArduinoCompileProcessor;

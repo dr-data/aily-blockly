@@ -7,6 +7,7 @@ import {
   DeleteObjectCommand,
   ListObjectsV2Command,
   HeadObjectCommand,
+  CopyObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
@@ -136,6 +137,21 @@ export class S3Service implements OnModuleInit {
 
   async getBinaryPresignedUrl(key: string, expiresIn = 3600): Promise<string> {
     return this.getPresignedUrl(key, this.binariesBucket, expiresIn);
+  }
+
+  async copyFile(
+    sourceKey: string,
+    destKey: string,
+    bucket?: string,
+  ): Promise<void> {
+    const targetBucket = bucket || this.projectsBucket;
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: targetBucket,
+        CopySource: `${targetBucket}/${sourceKey}`,
+        Key: destKey,
+      }),
+    );
   }
 
   getProjectFileKey(projectId: string, filePath: string): string {

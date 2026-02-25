@@ -16,7 +16,7 @@ import {
   MULTI_SELECT_MENU
 } from './menu.config';
 import { IMenuItem } from '../../../../configs/menu.config';
-import { ElectronService } from '../../../../services/electron.service';
+import { CloudProjectService, FileTreeNode as CloudFileTreeNode } from '../../../../services/cloud-project.service';
 
 // 文件节点接口定义
 interface FileNode {
@@ -307,10 +307,17 @@ export class FileTreeComponent implements OnInit {
 
   @Input() rootPath: string;
   @Input() selectedFile;
+  /** Cloud project ID for web SaaS mode. */
+  @Input() cloudProjectId: string | null = null;
   @Output() selectedFileChange = new EventEmitter();
   @Output() filesDeleted = new EventEmitter<string[]>();
 
   isLoading = false;
+
+  /** True when running in the web SaaS mode. */
+  get isCloudMode(): boolean {
+    return true;
+  }
 
   options = {
     autoHide: true,
@@ -351,14 +358,18 @@ export class FileTreeComponent implements OnInit {
   constructor(
     private fileService: FileService,
     private message: NzMessageService,
-    private electronService: ElectronService
+    private cloudProjectService: CloudProjectService
   ) {
     // 初始化时创建空的数据源
     this.dataSource = new DynamicFileDataSource(this.treeControl, this.fileService, []);
   }
 
   ngOnInit() {
-    this.loadRootPath();
+    if (this.isCloudMode && this.cloudProjectId) {
+      this.loadCloudFileTree();
+    } else {
+      this.loadRootPath();
+    }
   }
 
   ngAfterViewInit() {
@@ -369,6 +380,62 @@ export class FileTreeComponent implements OnInit {
         this.openFile(inoFile);
       }
     }, 0);
+  }
+
+  /**
+   * Load file tree from cloud backend API.
+   * Converts the CloudFileTreeNode[] structure into FlatFileNode[].
+   */
+  loadCloudFileTree(): void {
+    if (!this.cloudProjectId) return;
+
+    this.isLoading = true;
+    this.cloudProjectService.getFileTree(this.cloudProjectId).subscribe({
+      next: (tree) => {
+        const flatFiles = this.flattenCloudTree(tree, 0);
+        console.log('Loaded cloud file tree:', flatFiles);
+        this.dataSource.setRootData(flatFiles);
+        this.isLoading = false;
+      },
+      error: (error) => {
+        console.error('Failed to load cloud file tree:', error);
+        this.message.error('加载文件列表失败');
+        this.isLoading = false;
+      }
+    });
+  }
+
+  /**
+   * Recursively flatten a cloud file tree into FlatFileNode[].
+   */
+  private flattenCloudTree(nodes: CloudFileTreeNode[], level: number): FlatFileNode[] {
+    const result: FlatFileNode[] = [];
+    if (!nodes) return result;
+
+    // Sort: directories first, then files, alphabetically within each group
+    const sorted = [...nodes].sort((a, b) => {
+      if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    for (const node of sorted) {
+      const isLeaf = node.type === 'file';
+      const flatNode: FlatFileNode = {
+        expandable: !isLeaf,
+        title: node.name,
+        level,
+        key: node.path,
+        isLeaf,
+        path: node.path
+      };
+      result.push(flatNode);
+
+      if (node.children && node.children.length > 0) {
+        const children = this.flattenCloudTree(node.children, level + 1);
+        result.push(...children);
+      }
+    }
+    return result;
   }
 
   loadRootPath(path = this.rootPath): void {
@@ -611,7 +678,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private async pasteFromClipboard(targetNode: FlatFileNode) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     // 获取剪贴板状态，判断是否是剪切操作
     const clipboardStatus = this.fileService.getClipboardStatus();
     const isCutOperation = clipboardStatus.operation === 'cut';
@@ -693,7 +760,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private createNewFile(parentNode: FlatFileNode) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     // 确定实际的父路径
     let parentPath = parentNode.path;
     if (parentNode.isLeaf) {
@@ -720,7 +787,7 @@ export class FileTreeComponent implements OnInit {
   }
 
   private createNewFolder(parentNode: FlatFileNode) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     // 确定实际的父路径
     let parentPath = parentNode.path;
     if (parentNode.isLeaf) {
@@ -815,7 +882,11 @@ export class FileTreeComponent implements OnInit {
     const selectedPaths = this.nodeSelection.selected.map(node => node.path);
 
     // 保存展开状态，然后重新加载
-    this.loadRootPath();
+    if (this.isCloudMode && this.cloudProjectId) {
+      this.loadCloudFileTree();
+    } else {
+      this.loadRootPath();
+    }
 
     // 恢复选择状态
     setTimeout(() => {
@@ -962,7 +1033,7 @@ export class FileTreeComponent implements OnInit {
 
   // 增量更新 - 添加新文件/文件夹
   addFileNode(parentPath: string, newFileName: string, isLeaf: boolean) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     const fullPath = window['path'].join(parentPath, newFileName);
     const parentNode = this.dataSource.getCurrentData().find(n => n.path === parentPath);
 
@@ -982,7 +1053,7 @@ export class FileTreeComponent implements OnInit {
 
   // 直接添加文件节点（不依赖父节点存在）
   addFileNodeDirect(parentPath: string, newFileName: string, isLeaf: boolean) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     const fullPath = window['path'].join(parentPath, newFileName);
     const data = this.dataSource.getCurrentData();
 
@@ -1078,7 +1149,7 @@ export class FileTreeComponent implements OnInit {
 
   // 增量更新 - 重命名文件/文件夹
   renameFileNode(oldPath: string, newPath: string) {
-    if (!this.electronService.isElectron) { return; }
+    return; // Not available in web mode
     this.dataSource.updateNode(oldPath, (node) => {
       node.path = newPath;
       node.key = newPath;

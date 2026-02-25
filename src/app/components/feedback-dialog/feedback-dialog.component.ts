@@ -8,7 +8,6 @@ import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { BaseDialogComponent, DialogButton } from '../base-dialog/base-dialog.component';
 import { FeedbackService, ImageUploadResponse } from '../../services/feedback.service';
-import { ElectronService } from '../../services/electron.service';
 import { NzRadioModule } from 'ng-zorro-antd/radio';
 import { ProjectService } from '../../services/project.service';
 import { LogService } from '../../services/log.service';
@@ -93,7 +92,6 @@ export class FeedbackDialogComponent implements OnDestroy {
   constructor(
     private message: NzMessageService,
     private feedbackService: FeedbackService,
-    private electronService: ElectronService,
     private projectService: ProjectService,
     private logService: LogService,
     private translate: TranslateService
@@ -448,6 +446,6 @@ ${descriptionStr}
   }
 
   openUrl() {
-    this.electronService.openUrl('https://github.com/ailyProject/aily-blockly/issues');
+    window.open('https://github.com/ailyProject/aily-blockly/issues', '_blank');
   }
 }

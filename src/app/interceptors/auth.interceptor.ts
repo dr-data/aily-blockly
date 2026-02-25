@@ -2,43 +2,67 @@ import { inject } from '@angular/core';
 import { HttpInterceptorFn, HttpRequest, HttpHandlerFn, HttpEvent, HttpErrorResponse } from '@angular/common/http';
 import { Observable, throwError, catchError, from, switchMap, shareReplay, finalize } from 'rxjs';
 import { AuthService } from '../services/auth.service';
+import { SessionService } from '../services/session.service';
 import { API } from '../configs/api.config';
 
-// 用于跟踪401错误处理状态的变量
-let isHandling401 = false;
-let handle401Error$: Observable<HttpEvent<any>> | null = null;
+// Track 401 handling to prevent concurrent refresh attempts
+let isRefreshing = false;
+let refresh$: Observable<HttpEvent<any>> | null = null;
 
 function shouldInterceptRequest(url: string): boolean {
-  // 获取API配置中的所有URL
+  // Intercept requests to the external API server
   const apiUrls = Object.values(API);
-  
-  // 检查请求URL是否匹配任何配置的API地址
-  return apiUrls.some(apiUrl => url.startsWith(apiUrl));
+  const matchesApi = apiUrls.some(apiUrl => url.startsWith(apiUrl));
+  if (matchesApi) return true;
+
+  // Also intercept requests to the NestJS backend (/api/ prefix)
+  if (url.startsWith('/api/') || url.startsWith(window.location.origin + '/api/')) {
+    return true;
+  }
+
+  return false;
 }
 
 export const authInterceptor: HttpInterceptorFn = (req: HttpRequest<any>, next: HttpHandlerFn): Observable<HttpEvent<any>> => {
   const authService = inject(AuthService);
+  const sessionService = inject(SessionService);
 
-  // 检查是否需要拦截此请求
   if (!shouldInterceptRequest(req.url)) {
     return next(req);
   }
 
-  return from(addTokenHeader(req, authService)).pipe(
+  return from(addTokenHeader(req, authService, sessionService)).pipe(
     switchMap(request => next(request)),
     catchError(error => {
-      if (error instanceof HttpErrorResponse && !req.url.includes('auth/login') && error.status === 401) {
-        return handle401Error(authService);
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 401 &&
+        !req.url.includes('auth/login') &&
+        !req.url.includes('auth/refresh') &&
+        !req.url.includes('/api/session') // Don't retry session creation
+      ) {
+        return handle401Error(req, next, authService, sessionService);
       }
       return throwError(() => error);
     })
   );
 };
 
-async function addTokenHeader(request: HttpRequest<any>, authService: AuthService, token?: string | null): Promise<HttpRequest<any>> {
-  // console.log('Auth Interceptor - Adding token to request:', request.url);
+async function addTokenHeader(
+  request: HttpRequest<any>,
+  authService: AuthService,
+  sessionService: SessionService,
+  token?: string | null
+): Promise<HttpRequest<any>> {
   if (!token) {
-    token = await authService.getToken2();
+    // Try auth token first (real authenticated user)
+    const authToken = localStorage.getItem('aily_auth_token');
+    if (authToken) {
+      token = authToken;
+    } else {
+      // Fall back to anonymous session token
+      token = sessionService.getToken();
+    }
   }
 
   if (token) {
@@ -52,36 +76,69 @@ async function addTokenHeader(request: HttpRequest<any>, authService: AuthServic
   return request;
 }
 
-function handle401Error(authService: AuthService): Observable<HttpEvent<any>> {
-  // 如果正在处理401错误，返回共享的Observable
-  if (isHandling401 && handle401Error$) {
-    return handle401Error$;
+function handle401Error(
+  failedReq: HttpRequest<any>,
+  next: HttpHandlerFn,
+  authService: AuthService,
+  sessionService: SessionService
+): Observable<HttpEvent<any>> {
+  // If already refreshing, share the same observable so concurrent 401s don't trigger multiple refreshes
+  if (isRefreshing && refresh$) {
+    return refresh$;
   }
 
-  // 标记开始处理401错误
-  isHandling401 = true;
+  isRefreshing = true;
 
-  // 创建处理401错误的Observable，使用shareReplay确保多个订阅者共享同一个执行
-  handle401Error$ = from(authService.logout()).pipe(
-    switchMap(() => {
-      // 返回错误，让调用方处理登录逻辑
-      return throwError(() => new Error('Token已过期，请重新登录'));
+  refresh$ = from(authService.refreshAuthToken()).pipe(
+    switchMap((refreshed) => {
+      if (refreshed) {
+        // Refresh succeeded: retry the original request with the new token
+        return from(addTokenHeader(failedReq, authService, sessionService)).pipe(
+          switchMap(retryReq => next(retryReq))
+        );
+      }
+
+      // Refresh failed: check if we have a real auth token
+      const authToken = localStorage.getItem('aily_auth_token');
+      if (authToken) {
+        // User was authenticated but token expired and refresh failed - logout
+        return from(authService.logout()).pipe(
+          switchMap(() => throwError(() => new Error('Token expired, please login again')))
+        );
+      }
+
+      // No auth token - try creating a new anonymous session
+      return from(sessionService.initialize()).pipe(
+        switchMap(() => {
+          const newToken = sessionService.getToken();
+          if (newToken) {
+            return from(addTokenHeader(failedReq, authService, sessionService, newToken)).pipe(
+              switchMap(retryReq => next(retryReq))
+            );
+          }
+          return throwError(() => new Error('Failed to establish session'));
+        })
+      );
     }),
-    catchError((error) => {
-      // 即使logout失败，也要返回错误
-      return throwError(() => error);
+    catchError((err) => {
+      // Check if user was authenticated - if so, logout
+      const authToken = localStorage.getItem('aily_auth_token');
+      if (authToken) {
+        return from(authService.logout()).pipe(
+          switchMap(() => throwError(() => err))
+        );
+      }
+      // For anonymous sessions, just propagate the error
+      return throwError(() => err);
     }),
-    // 使用shareReplay确保多个订阅者共享同一个执行，并且缓存错误结果
     shareReplay({ bufferSize: 1, refCount: false }),
-    // 使用finalize确保在处理完成后清理状态
     finalize(() => {
-      // 延迟清理状态，确保所有订阅者都能收到错误
       setTimeout(() => {
-        isHandling401 = false;
-        handle401Error$ = null;
+        isRefreshing = false;
+        refresh$ = null;
       }, 100);
     })
   );
 
-  return handle401Error$;
+  return refresh$;
 }

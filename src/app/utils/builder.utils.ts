@@ -1,5 +1,9 @@
 
 export async function getDefaultBuildPath(sketchFilePath: string): Promise<string> {
+    if (!window['tools'] || !window['path']) {
+        console.warn('[builder.utils] Not available in web mode');
+        return '';
+    }
     console.log("sketchFilePath: ", sketchFilePath);
     const sketchMd5Value = await window["tools"].calculateMD5(window['path'].resolve(sketchFilePath));
     const sketchMd5 = sketchMd5Value.slice(0, 8);
@@ -12,6 +16,10 @@ export async function getDefaultBuildPath(sketchFilePath: string): Promise<strin
    * 文件查找
    */
 export async function findFile(basePath: string, fileName: string, version: string = ''): Promise<string> {
+    if (!window['fs'] || !window['tools']) {
+        console.warn('[builder.utils] findFile not available in web mode');
+        return '';
+    }
     // 先判断basePath是否存在
     if (!window['fs'].existsSync(basePath)) {
         console.warn(`路径不存在: ${basePath}`);

@@ -6,7 +6,6 @@ import { ConfigService } from '../../services/config.service';
 import { version } from '../../../../package.json';
 import { TranslateModule } from '@ngx-translate/core';
 import { Router } from '@angular/router';
-import { ElectronService } from '../../services/electron.service';
 import Splide from '@splidejs/splide';
 import { HttpClient } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
@@ -70,7 +69,6 @@ export class GuideComponent implements OnInit, AfterViewInit {
     private uiService: UiService,
     private projectService: ProjectService,
     private router: Router,
-    private electronService: ElectronService,
     private http: HttpClient,
     private configService: ConfigService,
     private onboardingService: OnboardingService
@@ -176,15 +174,8 @@ export class GuideComponent implements OnInit, AfterViewInit {
   }
 
   async selectFolder() {
-    if (!this.electronService.isElectron) {
-      console.warn('selectFolder is not available in web mode');
-      return null;
-    }
-    const folderPath = await window['ipcRenderer'].invoke('select-folder', {
-      path: '',
-    });
-    console.log('选中的文件夹路径：', folderPath);
-    return folderPath;
+    // Folder selection is not available in web mode
+    return null;
   }
 
   async openProject(data) {
@@ -208,7 +199,7 @@ export class GuideComponent implements OnInit, AfterViewInit {
         this.openProject(item.data);
         break;
       case 'browser-open':
-        this.electronService.openUrl(item.data.url);
+        window.open(item.data.url, '_blank');
         break;
       case 'playground-open':
         this.router.navigate(['/main/playground']);
@@ -222,7 +213,7 @@ export class GuideComponent implements OnInit, AfterViewInit {
   }
 
   openUrl(url: string) {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 
   gotoPlayground() {

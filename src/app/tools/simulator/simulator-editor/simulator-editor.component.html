@@ -1,3 +1,68 @@
 <div class="simulator-workspace">
-  
+  <!-- Unsupported board -->
+  @if (!isSupported) {
+    <div class="simulator-empty">
+      <nz-empty
+        [nzNotFoundContent]="notFoundTpl"
+        [nzNotFoundImage]="'simple'"
+      >
+      </nz-empty>
+      <ng-template #notFoundTpl>
+        @if (boardName) {
+          <span>Simulator not available for board: <strong>{{ boardName }}</strong></span>
+        } @else {
+          <span>No board selected. Open a project to use the simulator.</span>
+        }
+      </ng-template>
+    </div>
+  }
+
+  <!-- Loading overlay -->
+  @if (isSupported && state === 'loading') {
+    <div class="simulator-loading">
+      <nz-spin nzSimple nzSize="large"></nz-spin>
+      <span class="loading-label">Loading {{ simulatorTypeLabel }} simulator...</span>
+    </div>
+  }
+
+  <!-- Error state -->
+  @if (state === 'error') {
+    <div class="simulator-error">
+      <nz-alert
+        nzType="error"
+        nzMessage="Simulator failed to load"
+        nzDescription="Please check your network connection and try again."
+        nzShowIcon
+      ></nz-alert>
+      <button nz-button nzType="primary" class="retry-btn" (click)="reload()">
+        <span nz-icon nzType="reload"></span>
+        Retry
+      </button>
+    </div>
+  }
+
+  <!-- Simulator iframe -->
+  @if (isSupported && embedUrl) {
+    <div class="simulator-toolbar">
+      <span class="toolbar-label">{{ simulatorTypeLabel }} - {{ boardName }}</span>
+      <button
+        nz-button
+        nzType="text"
+        nzSize="small"
+        (click)="reload()"
+        title="Reload simulator"
+      >
+        <span nz-icon nzType="reload"></span>
+      </button>
+    </div>
+    <iframe
+      #simulatorFrame
+      [src]="safeUrl"
+      class="simulator-frame"
+      sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+      allow="serial; cross-origin-isolated"
+      (load)="onIframeLoad()"
+      (error)="onIframeError()"
+    ></iframe>
+  }
 </div>

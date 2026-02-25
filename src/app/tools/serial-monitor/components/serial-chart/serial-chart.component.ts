@@ -5,7 +5,6 @@ import { createChart, IChartApi, ISeriesApi, LineSeries, ColorType, Time } from 
 import { TranslateModule } from '@ngx-translate/core';
 import { Buffer } from 'buffer';
 import { SerialMonitorService, dataItem } from '../../serial-monitor.service';
-import { ElectronService } from '../../../../services/electron.service';
 
 @Component({
   selector: 'app-serial-chart',
@@ -48,7 +47,6 @@ export class SerialChartComponent implements OnInit, AfterViewInit, OnDestroy {
 
   constructor(
     private serialMonitorService: SerialMonitorService,
-    private electronService: ElectronService,
     private cd: ChangeDetectorRef
   ) { }
 
@@ -304,6 +302,6 @@ export class SerialChartComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   openUrl(url: string) {
-    this.electronService.openUrl(url);
+    window.open(url, '_blank');
   }
 }
